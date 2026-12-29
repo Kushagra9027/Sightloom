@@ -50,6 +50,9 @@ jobs:
       ENVIRONMENT: test
       DATABASE_URL: postgresql+psycopg://sightloom:sightloom_ci_password@localhost:5432/sightloom_test
       SECRET_KEY: ci-test-secret-key-at-least-32-characters-long-sightloom
+      GEMINI_API_KEY: dummy-ci-gemini-key
+      GROQ_API_KEY: dummy-ci-groq-key
+      OPENROUTER_API_KEY: dummy-ci-openrouter-key
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -59,4 +62,4 @@ jobs:
           cache-dependency-path: backend/requirements.txt
       - run: pip install -r requirements.txt
       - run: alembic upgrade head
-      - run: pytest tests/ -q --ignore=tests/test_ai_failover.py
+      - run: pytest tests/ -q
