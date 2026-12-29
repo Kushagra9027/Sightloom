@@ -1,0 +1,134 @@
+"""
+Persistent Analytics Caching Engine for Sightloom.
+
+Features:
+- Multi-tenant isolated persistent LRU cache for:
+  * Advanced EDA profiles (distributions, correlations, outliers)
+  * Dataset understanding (domain classification, canonical mappings, recommendations)
+  * Dataset profiling summaries
+- Fingerprint generation using:
+  * Workspace / Tenant ID
+  * Dataset ID
+  * File path + size + mtime (automatic content change detection)
+  * Analysis type
+- Accurate execution latency instrumentation (time.perf_counter)
+- Explicit cache invalidation upon dataset update or deletion.
+"""
+
+from collections import OrderedDict
+import os
+import time
+from typing import Any, Dict, Optional, Tuple
+
+_ANALYTICS_CACHE: OrderedDict = OrderedDict()
+_CACHE_MAX_ENTRIES = 128
+
+
+def _get_file_fingerprint(file_path: str) -> str:
+    """Generates file content fingerprint based on size and last modified timestamp."""
+    try:
+        stat = os.stat(file_path)
+        return f"{stat.st_size}_{stat.st_mtime_ns}"
+    except Exception:
+        return "not_found"
+
+
+def generate_cache_key(
+    workspace_id: int,
+    dataset_id: int,
+    file_path: str,
+    analysis_type: str
+) -> str:
+    """Generates tenant-isolated, content-aware cache key."""
+    fingerprint = _get_file_fingerprint(file_path)
+    return f"ws_{workspace_id}:ds_{dataset_id}:{analysis_type}:{fingerprint}"
+
+
+def get_cached_analytics(
+    workspace_id: int,
+    dataset_id: int,
+    file_path: str,
+    analysis_type: str
+) -> Tuple[Optional[Any], float]:
+    """
+    Retrieves cached analytics result if available and valid.
+    Returns (cached_data, retrieval_latency_ms).
+    """
+    start_time = time.perf_counter()
+    key = generate_cache_key(workspace_id, dataset_id, file_path, analysis_type)
+
+    if key in _ANALYTICS_CACHE:
+        val = _ANALYTICS_CACHE[key]
+        _ANALYTICS_CACHE.move_to_end(key)
+        latency_ms = round((time.perf_counter() - start_time) * 1000, 3)
+        return val, latency_ms
+
+    return None, 0.0
+
+
+def set_cached_analytics(
+    workspace_id: int,
+    dataset_id: int,
+    file_path: str,
+    analysis_type: str,
+    data: Any
+) -> None:
+    """Stores analytics result in the multi-tenant LRU cache."""
+    key = generate_cache_key(workspace_id, dataset_id, file_path, analysis_type)
+
+    if len(_ANALYTICS_CACHE) >= _CACHE_MAX_ENTRIES:
+        _ANALYTICS_CACHE.popitem(last=False)
+
+    _ANALYTICS_CACHE[key] = data
+
+
+def invalidate_dataset_cache(dataset_id: Optional[int] = None) -> None:
+    """
+    Evicts all cached analytics for a specific dataset or all datasets.
+    Also calls exploration query cache invalidator.
+    """
+    if dataset_id is None:
+        _ANALYTICS_CACHE.clear()
+    else:
+        prefix = f":ds_{dataset_id}:"
+        keys_to_evict = [k for k in _ANALYTICS_CACHE if prefix in k]
+        for k in keys_to_evict:
+            _ANALYTICS_CACHE.pop(k, None)
+
+    try:
+        from app.analytics.exploration_engine import invalidate_dataset_exploration_cache
+        invalidate_dataset_exploration_cache(dataset_id)
+    except Exception:
+        pass
+
+    try:
+        from app.analytics.profiling import invalidate_loaded_df_cache
+        invalidate_loaded_df_cache()
+    except Exception:
+        pass
+
+    try:
+        from app.analytics.intelligence.cache import invalidate_intelligence_cache
+        invalidate_intelligence_cache(dataset_id)
+    except Exception:
+        pass
+
+    try:
+        from app.services.ai_cache import invalidate_ai_cache_for_dataset
+        invalidate_ai_cache_for_dataset(dataset_id)
+    except Exception:
+        pass
+
+    try:
+        from app.services.chat_service import clear_chat_dataset_cache
+        clear_chat_dataset_cache(dataset_id)
+    except Exception:
+        pass
+
+
+def get_cache_stats() -> Dict[str, Any]:
+    """Returns runtime caching operational metrics."""
+    return {
+        "cached_entries": len(_ANALYTICS_CACHE),
+        "max_capacity": _CACHE_MAX_ENTRIES
+    }

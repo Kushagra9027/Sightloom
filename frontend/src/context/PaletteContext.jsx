@@ -1,0 +1,245 @@
+import React, { createContext, useContext, useState, useEffect, useMemo, useCallback, useRef } from "react";
+import { BUILTIN_PALETTES, buildCustomPaletteFromColors, getPaletteTokens, getPaletteCssVars } from "../theme/palettes";
+import { getUserPreferences, updateUserPreferences, getStoredToken } from "../services/api";
+import { useTheme } from "./ThemeContext";
+
+const PaletteContext = createContext({
+    paletteId: "spectrum",
+    activePalette: BUILTIN_PALETTES.spectrum,
+    activeTokens: BUILTIN_PALETTES.spectrum.dark,
+    allPalettes: Object.values(BUILTIN_PALETTES),
+    customPalettes: [],
+    cardPalettes: {},
+    setPaletteId: () => {},
+    saveCustomPalette: () => {},
+    deleteCustomPalette: () => {},
+    restoreDefaultPalettes: () => {},
+    getCardPalette: () => BUILTIN_PALETTES.spectrum,
+    setCardPalette: () => {},
+    effectiveChartTheme: "dark"
+});
+
+export function PaletteProvider({ children }) {
+    const { theme, chartSurface, setThemeMode, setChartSurface, setReduceEffects } = useTheme();
+    const effectiveChartTheme = chartSurface === "always-dark" ? "dark" : theme;
+    const syncedFromServerRef = useRef(false);
+
+    const [customPalettes, setCustomPalettes] = useState(() => {
+        try {
+            const raw = localStorage.getItem("sightloom_custom_palettes");
+            return raw ? JSON.parse(raw) : [];
+        } catch {
+            return [];
+        }
+    });
+
+    const [paletteId, setPaletteIdState] = useState(() => {
+        try {
+            const urlPal = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("palette") : null;
+            return urlPal || localStorage.getItem("sightloom_palette_id") || "spectrum";
+        } catch {
+            return "spectrum";
+        }
+    });
+
+    const [cardPalettes, setCardPalettes] = useState(() => {
+        try {
+            const raw = localStorage.getItem("sightloom_card_palettes");
+            return raw ? JSON.parse(raw) : {};
+        } catch {
+            return {};
+        }
+    });
+
+    // Hydrate from authenticated user preferences on mount
+    useEffect(() => {
+        const token = getStoredToken();
+        if (!token || syncedFromServerRef.current) return;
+        syncedFromServerRef.current = true;
+        getUserPreferences()
+            .then((res) => {
+                const prefs = res?.data;
+                if (!prefs || typeof prefs !== "object") return;
+                if (Array.isArray(prefs.customPalettes)) setCustomPalettes(prefs.customPalettes);
+                if (prefs.paletteId) setPaletteIdState(prefs.paletteId);
+                if (prefs.cardPalettes && typeof prefs.cardPalettes === "object") setCardPalettes(prefs.cardPalettes);
+                if (prefs.themeMode === "light" || prefs.themeMode === "dark" || prefs.themeMode === "system") {
+                    setThemeMode(prefs.themeMode);
+                }
+                if (prefs.chartSurface === "auto" || prefs.chartSurface === "always-dark") {
+                    setChartSurface(prefs.chartSurface);
+                }
+                if (typeof prefs.reduceEffects === "boolean") {
+                    setReduceEffects(prefs.reduceEffects);
+                }
+            })
+            .catch(() => {
+                // Non-blocking fallback to localStorage
+            });
+    }, [setThemeMode, setChartSurface, setReduceEffects]);
+
+    const persistPreferences = useCallback((patch) => {
+        if (!getStoredToken()) return;
+        updateUserPreferences(patch).catch(() => {});
+    }, []);
+
+    const allPalettes = useMemo(
+        () => [...Object.values(BUILTIN_PALETTES), ...customPalettes],
+        [customPalettes]
+    );
+
+    const resolvePalette = useCallback(
+        (id) => allPalettes.find((p) => p.id === id) || BUILTIN_PALETTES.spectrum,
+        [allPalettes]
+    );
+
+    const activePalette = useMemo(() => resolvePalette(paletteId), [resolvePalette, paletteId]);
+    const activeTokens = useMemo(
+        () => getPaletteTokens(activePalette, effectiveChartTheme),
+        [activePalette, effectiveChartTheme]
+    );
+
+    useEffect(() => {
+        const root = document.documentElement;
+        const vars = getPaletteCssVars(activePalette, effectiveChartTheme);
+        Object.entries(vars).forEach(([k, v]) => {
+            root.style.setProperty(k, v);
+        });
+        try {
+            localStorage.setItem("sightloom_palette_id", paletteId);
+            if (typeof window !== "undefined") {
+                const url = new URL(window.location.href);
+                if (paletteId && paletteId !== "spectrum") {
+                    url.searchParams.set("palette", paletteId);
+                } else {
+                    url.searchParams.delete("palette");
+                }
+                window.history.replaceState(null, "", url.pathname + url.search);
+            }
+        } catch {
+            // ignore
+        }
+    }, [activePalette, effectiveChartTheme, paletteId]);
+
+    const setPaletteId = useCallback(
+        (id) => {
+            setPaletteIdState(id);
+            persistPreferences({ paletteId: id });
+        },
+        [persistPreferences]
+    );
+
+    const saveCustomPalette = useCallback(
+        ({ id, name, colors }) => {
+            const built = buildCustomPaletteFromColors({ id, name, colors });
+            setCustomPalettes((prev) => {
+                const exists = prev.some((p) => p.id === built.id);
+                const next = exists ? prev.map((p) => (p.id === built.id ? built : p)) : [...prev, built];
+                try {
+                    localStorage.setItem("sightloom_custom_palettes", JSON.stringify(next));
+                } catch {
+                    // ignore
+                }
+                persistPreferences({ customPalettes: next, paletteId: built.id });
+                return next;
+            });
+            setPaletteIdState(built.id);
+            return built;
+        },
+        [persistPreferences]
+    );
+
+    const deleteCustomPalette = useCallback(
+        (id) => {
+            setCustomPalettes((prev) => {
+                const next = prev.filter((p) => p.id !== id);
+                try {
+                    localStorage.setItem("sightloom_custom_palettes", JSON.stringify(next));
+                } catch {
+                    // ignore
+                }
+                const nextPid = paletteId === id ? "spectrum" : paletteId;
+                if (paletteId === id) setPaletteIdState("spectrum");
+                persistPreferences({ customPalettes: next, paletteId: nextPid });
+                return next;
+            });
+        },
+        [paletteId, persistPreferences]
+    );
+
+    const restoreDefaultPalettes = useCallback(() => {
+        setCustomPalettes([]);
+        setCardPalettes({});
+        setPaletteIdState("spectrum");
+        try {
+            localStorage.removeItem("sightloom_custom_palettes");
+            localStorage.removeItem("sightloom_card_palettes");
+            localStorage.setItem("sightloom_palette_id", "spectrum");
+        } catch {
+            // ignore
+        }
+        persistPreferences({ customPalettes: [], cardPalettes: {}, paletteId: "spectrum" });
+    }, [persistPreferences]);
+
+    const setCardPalette = useCallback(
+        (cardKey, palId) => {
+            setCardPalettes((prev) => {
+                const next = { ...prev };
+                if (!palId || palId === "__global__") delete next[cardKey];
+                else next[cardKey] = palId;
+                try {
+                    localStorage.setItem("sightloom_card_palettes", JSON.stringify(next));
+                } catch {
+                    // ignore
+                }
+                persistPreferences({ cardPalettes: next });
+                return next;
+            });
+        },
+        [persistPreferences]
+    );
+
+    const getCardPalette = useCallback(
+        (cardKey) => resolvePalette(cardPalettes[cardKey] || paletteId),
+        [cardPalettes, paletteId, resolvePalette]
+    );
+
+    const value = useMemo(
+        () => ({
+            paletteId,
+            activePalette,
+            activeTokens,
+            allPalettes,
+            customPalettes,
+            cardPalettes,
+            setPaletteId,
+            saveCustomPalette,
+            deleteCustomPalette,
+            restoreDefaultPalettes,
+            getCardPalette,
+            setCardPalette,
+            effectiveChartTheme
+        }),
+        [
+            paletteId,
+            activePalette,
+            activeTokens,
+            allPalettes,
+            customPalettes,
+            cardPalettes,
+            setPaletteId,
+            saveCustomPalette,
+            deleteCustomPalette,
+            restoreDefaultPalettes,
+            getCardPalette,
+            setCardPalette,
+            effectiveChartTheme
+        ]
+    );
+
+    return <PaletteContext.Provider value={value}>{children}</PaletteContext.Provider>;
+}
+
+export function usePalette() {
+    return useContext(PaletteContext);
+}

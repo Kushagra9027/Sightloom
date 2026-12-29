@@ -1,0 +1,907 @@
+@import "tailwindcss";
+
+@font-face {
+  font-family: 'Geist Sans';
+  src: url('/fonts/Geist-Variable.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@font-face {
+  font-family: 'Geist Mono';
+  src: url('/fonts/GeistMono-Variable.woff2') format('woff2');
+  font-weight: 100 900;
+  font-style: normal;
+  font-display: swap;
+}
+
+@theme {
+  --font-display: 'Geist Sans', 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-sans: 'Geist Sans', 'Inter', -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+  --font-mono: 'Geist Mono', 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, monospace;
+}
+
+/* Hard rule: all text upright across the entire application */
+*,
+*::before,
+*::after {
+  font-style: normal !important;
+}
+
+.font-mono,
+.tabular-nums {
+  font-variant-numeric: tabular-nums slashed-zero;
+}
+
+@variant dark (&:where(.dark, .dark *));
+
+/* ==========================================================================
+   Sightloom V4 — Single Source of Truth Design Tokens
+   All color pairs verified for WCAG AA (4.5:1 text, 3.0:1 large/UI/graphics)
+   ========================================================================== */
+:root {
+  /* Light Theme Surface & Text Tokens */
+  --bg: #F6F8FB;
+  --surface-ink: #FFFFFF;
+  --surface: #FFFFFF;
+  --surface-raised: #F1F5F9;
+  --surface-hover: #E2E8F0;
+  --border: #E2E8F0;
+  --border-strong: #CBD5E1;
+  --text: #0F172A;
+  --text-muted: #475569;
+  --text-faint: #526277;
+
+  /* Type scale & Motion tokens */
+  --text-display: 40px;
+  --text-h1: 24px;
+  --text-h2: 18px;
+  --text-h3: 15px;
+  --text-body: 14px;
+  --text-small: 12px;
+  --text-micro: 11px;
+
+  --dur-fast: 120ms;
+  --dur-base: 200ms;
+  --dur-slow: 320ms;
+  --dur-chart: 600ms;
+  --ease-out-expo: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-spring: cubic-bezier(0.34, 1.56, 0.64, 1);
+
+  --glow-alpha: 0.22;
+  --glow-blur: 8px;
+
+  /* Light Theme Semantic & Interactive Tokens */
+  --accent: #0284C7;
+  --accent-hover: #0369A1;
+  --accent-subtle: #E0F2FE;
+  --success: #047857;
+  --warning: #B45309;
+  --danger: #BE123C;
+  --focus-ring: #0284C7;
+
+  /* Light Theme Chart Palette (Colorblind-safe Okabe-Ito tuned for light) */
+  --chart-1: #0284C7;
+  --chart-2: #0F766E;
+  --chart-3: #D97706;
+  --chart-4: #7C3AED;
+  --chart-5: #BE123C;
+  --chart-6: #2563EB;
+  --chart-7: #4D7C0F;
+  --chart-8: #C2410C;
+  --chart-grid: #E2E8F0;
+
+  /* Sequential single-hue ramp (light) */
+  --seq-1: #E0F2FE;
+  --seq-2: #7DD3FC;
+  --seq-3: #0EA5E9;
+  --seq-4: #0284C7;
+  --seq-5: #075985;
+
+  /* Diverging ramp for correlation (light) */
+  --div-neg: #7C3AED;
+  --div-mid: #F1F5F9;
+  --div-pos: #0284C7;
+
+  /* Scales: Spacing, Radii, Control Heights, Elevation, Z-Index */
+  --space-1: 4px;
+  --space-2: 8px;
+  --space-3: 12px;
+  --space-4: 16px;
+  --space-5: 24px;
+  --space-6: 32px;
+  --space-7: 48px;
+
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-xl: 12px;
+
+  --control-sm: 28px;
+  --control-md: 32px;
+  --control-lg: 36px;
+
+  --shadow-1: 0 1px 2px rgba(15, 23, 42, 0.05);
+  --shadow-2: 0 4px 12px rgba(15, 23, 42, 0.08);
+
+  --z-base: 0;
+  --z-sticky: 20;
+  --z-dropdown: 30;
+  --z-modal: 50;
+  --z-toast: 60;
+
+  /* Compatibility aliases */
+  --sl-bg: var(--bg);
+  --sl-surface: var(--surface);
+  --sl-surface-elevated: var(--surface-raised);
+  --sl-border: var(--border);
+  --sl-border-hover: var(--border-strong);
+  --sl-text: var(--text);
+  --sl-text-secondary: var(--text-muted);
+  --sl-text-muted: var(--text-faint);
+  --sl-grid: var(--chart-grid);
+  --sl-axis: var(--text-muted);
+  --sl-tooltip-bg: var(--surface-raised);
+  --sl-tooltip-border: var(--border-strong);
+  --sl-tooltip-shadow: var(--shadow-2);
+}
+
+.dark {
+  /* Dark Theme Surface & Text Tokens (Hyper Ink Cards) */
+  --bg: #07090D;
+  --surface-ink: #0B0E14;
+  --surface: #0D1118;
+  --surface-raised: #141A24;
+  --surface-hover: #1B2330;
+  --border: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.14);
+  --text: #F8FAFC;
+  --text-muted: #94A3B8;
+  --text-faint: #7D8BA0;
+
+  --glow-alpha: 0.42;
+  --glow-blur: 8px;
+
+  /* Dark Theme Semantic & Interactive Tokens */
+  --accent: #38BDF8;
+  --accent-hover: #7DD3FC;
+  --accent-subtle: rgba(56, 189, 248, 0.14);
+  --success: #34D399;
+  --warning: #FBBF24;
+  --danger: #FB7185;
+  --focus-ring: #38BDF8;
+
+  /* Dark Theme Chart Palette (Colorblind-safe, restrained saturation, >= 4.5:1 on --surface) */
+  --chart-1: #38BDF8;
+  --chart-2: #2DD4BF;
+  --chart-3: #FBBF24;
+  --chart-4: #A78BFA;
+  --chart-5: #FB7185;
+  --chart-6: #60A5FA;
+  --chart-7: #A3E635;
+  --chart-8: #FB923C;
+  --chart-grid: #1E2532;
+
+  /* Sequential single-hue ramp (dark) */
+  --seq-1: #0C4A6E;
+  --seq-2: #0369A1;
+  --seq-3: #0284C7;
+  --seq-4: #38BDF8;
+  --seq-5: #7DD3FC;
+
+  /* Diverging ramp for correlation (dark) */
+  --div-neg: #A78BFA;
+  --div-mid: #161C26;
+  --div-pos: #38BDF8;
+
+  --shadow-1: 0 1px 2px rgba(0, 0, 0, 0.35);
+  --shadow-2: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+*:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
+}
+
+.theme-transition {
+  transition: color 150ms ease, background-color 150ms ease, border-color 150ms ease;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  height: 100%;
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  overflow: hidden;
+}
+
+body {
+  font-family: var(--font-sans);
+  background-color: var(--bg);
+  color: var(--text);
+  transition: background-color 150ms ease-out, color 150ms ease-out;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+  text-rendering: optimizeLegibility;
+}
+
+.hyper-card {
+  background-color: var(--surface-ink);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: var(--shadow-1), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  transition: transform var(--dur-base) var(--ease-out-expo), box-shadow var(--dur-base) var(--ease-out-expo), border-color var(--dur-fast) ease;
+}
+
+.hyper-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-2), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.chart-always-dark .hyper-card,
+.chart-always-dark [data-chart-surface="card"] {
+  --surface-ink: #0B0E14;
+  --surface: #0D1118;
+  --surface-raised: #141A24;
+  --surface-hover: #1B2330;
+  --border: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.14);
+  --text: #F8FAFC;
+  --text-muted: #94A3B8;
+  --text-faint: #7D8BA0;
+  --chart-grid: #1E2532;
+  --glow-alpha: 0.42;
+}
+
+.reduce-effects *,
+.reduce-effects *::before,
+.reduce-effects *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Sightloom V5 Subtle Depth for Major Headings and Statistics */
+.dark .heading-depth {
+  text-shadow: 0 1px 1px rgba(255, 255, 255, 0.04);
+}
+
+.dark .number-depth {
+  text-shadow: 0 1px 1px rgba(255, 255, 255, 0.04);
+}
+
+/* Custom modern slim scrollbars for legitimate internal scrolling */
+::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: rgba(156, 163, 175, 0.35);
+  border-radius: 9999px;
+}
+
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(156, 163, 175, 0.6);
+}
+
+.dark ::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.15);
+}
+
+.dark ::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.3);
+}
+
+* {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(156, 163, 175, 0.35) transparent;
+}
+
+.dark * {
+  scrollbar-color: rgba(255, 255, 255, 0.15) transparent;
+}
+
+/* ==========================================================================
+   Sightloom Animated Wave Data Streams (Continuous Flowing Intelligence)
+   ========================================================================== */
+@keyframes waveStreamOne {
+  0% {
+    stroke-dashoffset: 0;
+  }
+
+  100% {
+    stroke-dashoffset: -320;
+  }
+}
+
+@keyframes waveStreamTwo {
+  0% {
+    stroke-dashoffset: 0;
+  }
+
+  100% {
+    stroke-dashoffset: -400;
+  }
+}
+
+@keyframes waveStreamThree {
+  0% {
+    stroke-dashoffset: 0;
+  }
+
+  100% {
+    stroke-dashoffset: -280;
+  }
+}
+
+@keyframes waveSwayOne {
+
+  0%,
+  100% {
+    transform: translateY(0px) scale(1.02);
+  }
+
+  50% {
+    transform: translateY(-6px) scale(1.03);
+  }
+}
+
+@keyframes waveSwayTwo {
+
+  0%,
+  100% {
+    transform: translateY(0px) scale(1.02);
+  }
+
+  50% {
+    transform: translateY(7px) scale(1.015);
+  }
+}
+
+@keyframes waveSwayThree {
+
+  0%,
+  100% {
+    transform: translateY(0px) scale(1.02);
+  }
+
+  50% {
+    transform: translateY(-5px) scale(1.025);
+  }
+}
+
+.animate-wave-stream-1 {
+  stroke-dasharray: 6 8;
+  animation: waveStreamOne 12s linear infinite, waveSwayOne 10s ease-in-out infinite;
+  will-change: stroke-dashoffset, transform;
+}
+
+.animate-wave-stream-2 {
+  stroke-dasharray: 12 10;
+  animation: waveStreamTwo 16s linear infinite, waveSwayTwo 14s ease-in-out infinite;
+  will-change: stroke-dashoffset, transform;
+}
+
+.animate-wave-stream-3 {
+  stroke-dasharray: 8 6;
+  animation: waveStreamThree 9s linear infinite, waveSwayThree 11s ease-in-out infinite;
+  will-change: stroke-dashoffset, transform;
+}
+
+/* ==========================================================================
+   Sightloom Premium Page & Auth Transitions (cubic-bezier(0.22, 1, 0.36, 1))
+   ========================================================================== */
+@keyframes landingEnter {
+  0% {
+    opacity: 0;
+    transform: scale(0.99) translateY(4px);
+  }
+
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.animate-landing-enter {
+  animation: landingEnter 480ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes authCardEnter {
+  0% {
+    opacity: 0;
+    transform: translateY(14px);
+  }
+
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-auth-card {
+  animation: authCardEnter 520ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes brandPanelEnter {
+  0% {
+    opacity: 0;
+    transform: scale(0.985);
+  }
+
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+.animate-brand-panel {
+  animation: brandPanelEnter 580ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes authFormSwitch {
+  0% {
+    opacity: 0;
+    transform: translateY(8px);
+  }
+
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-auth-form-switch {
+  animation: authFormSwitch 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+@keyframes authFadeUp {
+  0% {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.auth-stagger-1 {
+  animation: authFadeUp 480ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: 40ms;
+}
+
+.auth-stagger-2 {
+  animation: authFadeUp 480ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: 90ms;
+}
+
+.auth-stagger-3 {
+  animation: authFadeUp 480ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: 140ms;
+}
+
+.auth-stagger-4 {
+  animation: authFadeUp 480ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: 190ms;
+}
+
+.auth-stagger-5 {
+  animation: authFadeUp 480ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: 240ms;
+}
+
+/* ==========================================================================
+   Sightloom Advanced Premium 3D Wordmark Hover Interaction
+   ========================================================================== */
+.sightloom-wordmark {
+  perspective: 800px;
+  transform-style: preserve-3d;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11", "kern" 1;
+  text-rendering: optimizeLegibility;
+}
+
+.sightloom-letter {
+  display: inline-block;
+  transform-origin: center center;
+  transform-style: preserve-3d;
+  will-change: transform, filter;
+  backface-visibility: hidden;
+  -webkit-font-smoothing: antialiased;
+}
+
+/* Multi-tier physical shadow & directional upper-edge highlight (Light Theme) */
+.sightloom-letter-hovered {
+  filter:
+    drop-shadow(0 -1px 0 rgba(255, 255, 255, 0.85)) drop-shadow(0 2px 4px rgba(0, 0, 0, 0.18)) drop-shadow(0 6px 12px rgba(0, 0, 0, 0.12)) drop-shadow(0 12px 24px rgba(0, 0, 0, 0.08)) brightness(1.02) contrast(1.06);
+}
+
+.sightloom-letter-adjacent {
+  filter:
+    drop-shadow(0 -0.5px 0 rgba(255, 255, 255, 0.60)) drop-shadow(0 1px 3px rgba(0, 0, 0, 0.12)) drop-shadow(0 3px 6px rgba(0, 0, 0, 0.06)) brightness(1.01) contrast(1.02);
+}
+
+/* Multi-tier physical shadow & directional upper-edge highlight (Dark Theme) */
+.dark .sightloom-letter-hovered {
+  filter:
+    drop-shadow(0 -1px 0 rgba(255, 255, 255, 0.45)) drop-shadow(0 2px 4px rgba(0, 0, 0, 0.75)) drop-shadow(0 6px 14px rgba(0, 0, 0, 0.50)) drop-shadow(0 14px 28px rgba(0, 0, 0, 0.30)) brightness(1.06) contrast(1.06);
+}
+
+.dark .sightloom-letter-adjacent {
+  filter:
+    drop-shadow(0 -0.5px 0 rgba(255, 255, 255, 0.25)) drop-shadow(0 2px 4px rgba(0, 0, 0, 0.50)) drop-shadow(0 4px 10px rgba(0, 0, 0, 0.25)) brightness(1.03) contrast(1.02);
+}
+
+/* ==========================================================================
+   HyperCharts V4 — Neon Glow & Premium Chart Animations
+   ========================================================================== */
+
+/* Bar/slice entrance pop-in */
+@keyframes hyperBarIn {
+  0% {
+    opacity: 0;
+    transform: scaleY(0);
+    transform-origin: bottom;
+  }
+
+  60% {
+    opacity: 1;
+    transform: scaleY(1.04);
+  }
+
+  100% {
+    transform: scaleY(1);
+  }
+}
+
+.hyper-bar-in {
+  animation: hyperBarIn 600ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  will-change: transform, opacity;
+}
+
+/* Neon card shimmer on hover */
+@keyframes neonPulse {
+
+  0%,
+  100% {
+    box-shadow: 0 0 0 rgba(6, 182, 212, 0);
+  }
+
+  50% {
+    box-shadow: 0 0 24px rgba(6, 182, 212, 0.12), 0 0 48px rgba(6, 182, 212, 0.06);
+  }
+}
+
+.hyper-card-glow:hover {
+  animation: neonPulse 2.5s ease-in-out infinite;
+}
+
+/* Trend line draw-on animation */
+@keyframes lineDrawOn {
+  0% {
+    stroke-dashoffset: 2000;
+  }
+
+  100% {
+    stroke-dashoffset: 0;
+  }
+}
+
+.hyper-line-draw {
+  stroke-dasharray: 2000;
+  animation: lineDrawOn 1.2s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Chart card fade-up stagger */
+@keyframes chartCardUp {
+  0% {
+    opacity: 0;
+    transform: translateY(12px);
+  }
+
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.chart-card-1 {
+  animation: chartCardUp 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: 0ms;
+}
+
+.chart-card-2 {
+  animation: chartCardUp 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: 60ms;
+}
+
+.chart-card-3 {
+  animation: chartCardUp 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: 120ms;
+}
+
+.chart-card-4 {
+  animation: chartCardUp 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: 180ms;
+}
+
+.chart-card-5 {
+  animation: chartCardUp 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: 240ms;
+}
+
+.chart-card-6 {
+  animation: chartCardUp 420ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation-delay: 300ms;
+}
+
+/* Stat number count-up feel */
+@keyframes statReveal {
+  0% {
+    opacity: 0;
+    transform: translateY(6px) scale(0.96);
+  }
+
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.stat-reveal {
+  animation: statReveal 500ms cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Neon orb ambient glow */
+@keyframes orbPulse {
+
+  0%,
+  100% {
+    opacity: 0.4;
+    transform: scale(1);
+  }
+
+  50% {
+    opacity: 0.65;
+    transform: scale(1.08);
+  }
+}
+
+.neon-orb {
+  animation: orbPulse 3s ease-in-out infinite;
+  will-change: opacity, transform;
+}
+
+/* Tooltip slide-in */
+@keyframes tooltipIn {
+  0% {
+    opacity: 0;
+    transform: scale(0.95) translateY(-4px);
+  }
+
+  100% {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+.recharts-tooltip-wrapper {
+  animation: tooltipIn 150ms cubic-bezier(0.22, 1, 0.36, 1) both !important;
+}
+
+/* ==========================================================================
+   Reduced Motion Accessibility Constraint
+   ========================================================================== */
+.hyper-card {
+  background-color: var(--surface-ink);
+  border: 1px solid var(--border);
+  border-radius: 14px;
+  box-shadow: var(--shadow-1), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  transition: transform var(--dur-base) var(--ease-out-expo), box-shadow var(--dur-base) var(--ease-out-expo), border-color var(--dur-fast) ease;
+}
+
+.hyper-card:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--shadow-2), inset 0 1px 0 rgba(255, 255, 255, 0.06);
+}
+
+.chart-always-dark .hyper-card,
+.chart-always-dark [data-chart-surface="card"] {
+  --surface-ink: #0B0E14;
+  --surface: #0D1118;
+  --surface-raised: #141A24;
+  --surface-hover: #1B2330;
+  --border: rgba(255, 255, 255, 0.08);
+  --border-strong: rgba(255, 255, 255, 0.14);
+  --text: #F8FAFC;
+  --text-muted: #94A3B8;
+  --text-faint: #7D8BA0;
+  --chart-grid: #1E2532;
+  --glow-alpha: 0.42;
+}
+
+.reduce-effects *,
+.reduce-effects *::before,
+.reduce-effects *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+
+  *,
+  ::before,
+  ::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  .sightloom-letter,
+  .sightloom-letter-hovered,
+  .sightloom-letter-adjacent {
+    transform: none !important;
+    filter: none !important;
+    transition: none !important;
+  }
+
+  .animate-wave-stream-1,
+  .animate-wave-stream-2,
+  .animate-wave-stream-3,
+  .ask-aurora-a,
+  .ask-aurora-b,
+  .ask-grid-drift,
+  .animate-prism-flow {
+    animation: none !important;
+  }
+}
+
+/* ==========================================================================
+   Ask Sightloom Living Background & Glowing Prism Composer Animations
+   ========================================================================== */
+@keyframes askAuroraFloatA {
+  0%,
+  100% {
+    transform: translate3d(-6%, -4%, 0) scale(1) rotate(0deg);
+  }
+  33% {
+    transform: translate3d(8%, 6%, 0) scale(1.08) rotate(8deg);
+  }
+  66% {
+    transform: translate3d(-3%, 10%, 0) scale(0.96) rotate(-6deg);
+  }
+}
+
+@keyframes askAuroraFloatB {
+  0%,
+  100% {
+    transform: translate3d(6%, 5%, 0) scale(1) rotate(0deg);
+  }
+  40% {
+    transform: translate3d(-8%, -5%, 0) scale(1.1) rotate(-10deg);
+  }
+  75% {
+    transform: translate3d(3%, -8%, 0) scale(0.95) rotate(6deg);
+  }
+}
+
+@keyframes askGridDrift {
+  0% {
+    background-position: 0px 0px;
+  }
+  100% {
+    background-position: 32px 32px;
+  }
+}
+
+@keyframes prismFlow {
+  0% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+.ask-aurora-a {
+  animation: askAuroraFloatA 18s ease-in-out infinite;
+  will-change: transform;
+}
+
+.ask-aurora-b {
+  animation: askAuroraFloatB 22s ease-in-out infinite;
+  will-change: transform;
+}
+
+.ask-grid-drift {
+  animation: askGridDrift 24s linear infinite;
+  will-change: background-position;
+}
+
+.animate-prism-flow {
+  background-size: 260% 260%;
+  animation: prismFlow 4.2s ease infinite;
+  will-change: background-position;
+}
+
+@keyframes askTextShimmer {
+  0% {
+    background-position: 100% 50%;
+  }
+  100% {
+    background-position: 0% 50%;
+  }
+}
+
+.ask-text-shimmer {
+  background-image: linear-gradient(90deg, #64748b 0%, #64748b 35%, #0f172a 50%, #64748b 65%, #64748b 100%);
+  background-size: 250% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: askTextShimmer 1.8s linear infinite;
+}
+
+.dark .ask-text-shimmer {
+  background-image: linear-gradient(90deg, #777f8c 0%, #777f8c 35%, #f8fafc 50%, #777f8c 65%, #777f8c 100%);
+}
+
+@keyframes sightloomOrbit {
+  0% {
+    transform: rotate(0deg);
+  }
+  100% {
+    transform: rotate(360deg);
+  }
+}
+
+.sightloom-ai-orbit {
+  transform-origin: center;
+  animation: sightloomOrbit 10s linear infinite;
+}
+
+.sightloom-ai-orbit-fast {
+  transform-origin: center;
+  animation: sightloomOrbit 2.4s linear infinite;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sightloom-ai-orbit,
+  .sightloom-ai-orbit-fast {
+    animation: none !important;
+  }
+}

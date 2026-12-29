@@ -1,0 +1,14 @@
+.git
+.github
+node_modules
+__pycache__
+*.pyc
+*.pyo
+*.pyd
+.pytest_cache
+venv
+.venv
+dist
+.env*
+storage/datasets/*
+!storage/datasets/.gitkeep

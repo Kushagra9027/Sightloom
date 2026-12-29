@@ -1,0 +1,1139 @@
+import React, { useState, useEffect, useMemo, useCallback, useRef, Suspense, lazy } from "react";
+import { Database, Filter, RefreshCw, Download, Keyboard, Upload } from "lucide-react";
+import DatasetPickerState from "./DatasetPickerState";
+import GlobalFilterDrawer from "./GlobalFilterDrawer";
+import CommandPalette from "./CommandPalette";
+import ShortcutSheetModal from "./ShortcutSheetModal";
+import ExplorationOverviewTab from "./ExplorationOverviewTab";
+import HowCalculatedDrawer from "./HowCalculatedDrawer";
+import PalettePopover from "./PalettePopover";
+
+const DataProfileTab = lazy(() => import("./DataProfileTab"));
+const DistributionsTab = lazy(() => import("./DistributionsTab"));
+const RelationshipsTab = lazy(() => import("./RelationshipsTab"));
+const TrendsTab = lazy(() => import("./TrendsTab"));
+const ComparisonsTab = lazy(() => import("./ComparisonsTab"));
+const DataQualityTab = lazy(() => import("./DataQualityTab"));
+import { useExplorationsStore } from "../../hooks/useExplorationsStore";
+import { useTheme } from "../../context/ThemeContext";
+import { usePalette } from "../../context/PaletteContext";
+import { exportDashboardPng } from "../../utils/exportDashboardPng";
+import {
+    exportFilteredDataset,
+    invalidateClientQueryCache,
+    updateDatasetOverrides,
+    uploadDataset
+} from "../../services/api";
+import { Button, IconButton, Popover, Select, Toast, Chip } from "../ui";
+
+const TAB_ORDER = ["overview", "profile", "distributions", "relationships", "trends", "comparisons", "quality"];
+
+function formatConditionChip(cond) {
+    if (!cond || !cond.column) return "";
+    const op = cond.operator || "in";
+    if (op === "is_null" || op === "is_missing") return `${cond.column} is empty`;
+    if (op === "is_not_null") return `${cond.column} is not empty`;
+    if (op === "is_true") return `${cond.column} is true`;
+    if (op === "is_false") return `${cond.column} is false`;
+    if (op === "between") {
+        return `${cond.column}: ${cond.min ?? cond.value ?? "…"} – ${cond.max ?? cond.valueTo ?? "…"}`;
+    }
+    if (op === "between_dates") {
+        return `${cond.column}: ${cond.start ?? cond.value ?? "…"} → ${cond.end ?? cond.valueTo ?? "…"}`;
+    }
+    if (op === "after" || op === "on_date") {
+        return `${cond.column} ${op.replace(/_/g, " ")} ${cond.start ?? cond.value ?? ""}`.trim();
+    }
+    if (op === "before") {
+        return `${cond.column} before ${cond.end ?? cond.value ?? ""}`.trim();
+    }
+    const listVals = Array.isArray(cond.value) ? cond.value : Array.isArray(cond.values) ? cond.values : null;
+    if (listVals && listVals.length > 0) {
+        const preview = listVals.slice(0, 3).join(", ");
+        const extra = listVals.length > 3 ? ` +${listVals.length - 3}` : "";
+        return `${cond.column} ${op === "not_in" ? "not in" : "in"} (${preview}${extra})`;
+    }
+    return `${cond.column} ${op.replace(/_/g, " ")} ${cond.value ?? ""}`.trim();
+}
+
+export default function ExplorationsWorkspace({
+    datasets = [],
+    selectedId = "",
+    onSelectDataset,
+    profile,
+    advancedEda,
+    insightsData,
+    loading = false,
+    onRefresh,
+    onOpenUpload,
+    onAskFollowUp
+}) {
+    const { toggleTheme } = useTheme();
+    const { activePalette } = usePalette();
+    const store = useExplorationsStore(selectedId);
+    const {
+        activeTab,
+        setActiveTab,
+        filters,
+        setFilters,
+        filterLogic,
+        setFilterLogic,
+        filterConditions,
+        setFilterConditions,
+        crossFilter,
+        setCrossFilter,
+        toggleCrossFilter,
+        combinedFilters,
+        selectedMeasure,
+        aggregation,
+        granularity,
+        clearAllFilters,
+        undoClearFilters,
+        canUndoClear,
+        resetForDatasetSwitch,
+        filteredRowCount,
+        setFilteredRowCount,
+        kpiOverrides,
+        updateKpiOverride,
+        cleaningSteps,
+        activeCleaningSteps,
+        addCleaningStep,
+        toggleCleaningStep,
+        removeCleaningStep,
+        undoCleaning,
+        redoCleaning,
+        canUndoCleaning,
+        canRedoCleaning
+    } = store;
+
+    const [visitedTabs, setVisitedTabs] = useState(() => new Set([activeTab || "overview"]));
+    const [exporting, setExporting] = useState(false);
+    const [refreshing, setRefreshing] = useState(false);
+    const [isFilterDrawerOpen, setIsFilterDrawerOpen] = useState(false);
+    const [isPaletteOpen, setIsPaletteOpen] = useState(false);
+    const [isShortcutsOpen, setIsShortcutsOpen] = useState(false);
+    const [jumpColumn, setJumpColumn] = useState(null);
+    const [calcDrawerSpec, setCalcDrawerSpec] = useState(null);
+    const [isScrolled, setIsScrolled] = useState(false);
+
+    const workspaceRef = useRef(null);
+    const sentinelRef = useRef(null);
+    const chromeRef = useRef(null);
+    const abortControllerRef = useRef(null);
+
+    // Measure sticky chrome height -> --chrome-h
+    useEffect(() => {
+        const el = chromeRef.current;
+        if (!el || typeof ResizeObserver === "undefined") return;
+        const ro = new ResizeObserver((entries) => {
+            const h = Math.ceil(entries[0]?.contentRect?.height || 0);
+            if (h > 0) document.documentElement.style.setProperty("--chrome-h", `${h}px`);
+        });
+        ro.observe(el);
+        return () => ro.disconnect();
+    }, []);
+
+    // IntersectionObserver on 1px sentinel inside scroll container
+    useEffect(() => {
+        const sentinel = sentinelRef.current;
+        if (!sentinel || typeof IntersectionObserver === "undefined") return;
+        const scrollParent = sentinel.closest("main") || null;
+        const io = new IntersectionObserver(
+            ([entry]) => setIsScrolled(!entry.isIntersecting),
+            { root: scrollParent, threshold: 0 }
+        );
+        io.observe(sentinel);
+        return () => io.disconnect();
+    }, []);
+    const [toast, setToast] = useState(null); // { tone, message, showUndo }
+    const [lastUpdatedAt, setLastUpdatedAt] = useState(() => Date.now());
+    const [secondsAgo, setSecondsAgo] = useState(0);
+    const [isDraggingFile, setIsDraggingFile] = useState(false);
+    const [uploadProgress, setUploadProgress] = useState(null);
+
+    // Tick freshness every 15s using Intl.RelativeTimeFormat
+    useEffect(() => {
+        if (profile) setLastUpdatedAt(Date.now());
+    }, [profile]);
+
+    useEffect(() => {
+        const id = setInterval(() => {
+            setSecondsAgo(Math.max(0, Math.floor((Date.now() - lastUpdatedAt) / 1000)));
+        }, 15000);
+        return () => clearInterval(id);
+    }, [lastUpdatedAt]);
+
+    const showToast = useCallback((message, tone = "neutral", showUndo = false) => {
+        setToast({ message, tone, showUndo });
+        setTimeout(() => {
+            setToast((curr) => (curr?.message === message ? null : curr));
+        }, 4500);
+    }, []);
+
+    const handleApplyTabFilter = useCallback(
+        (col, val) => {
+            if (val && typeof val === "object" && !Array.isArray(val)) {
+                setFilters((prev) => ({ ...prev, [col]: val }));
+                showToast(`Applied range filter on ${col}`, "success");
+            } else {
+                toggleCrossFilter(col, Array.isArray(val) ? val[0] : val, false);
+            }
+        },
+        [setFilters, toggleCrossFilter, showToast]
+    );
+
+    const handleTabChange = useCallback(
+        (tab) => {
+            setActiveTab(tab);
+            setVisitedTabs((prev) => {
+                if (prev.has(tab)) return prev;
+                const next = new Set(prev);
+                next.add(tab);
+                return next;
+            });
+        },
+        [setActiveTab]
+    );
+
+    const handleProfileQuickAction = useCallback(
+        (actionType, col) => {
+            if (!col?.column) return;
+            if (actionType === "filter_by") {
+                setIsFilterDrawerOpen(true);
+            } else if (actionType === "use_as_measure") {
+                store.setSelectedMeasure(col.column);
+                handleTabChange("overview");
+                showToast(`Primary measure set to ${col.column}`, "success");
+            } else if (actionType === "group_by") {
+                handleTabChange("comparisons");
+                showToast(`Switched to Comparisons for ${col.column}`, "neutral");
+            }
+        },
+        [store, handleTabChange, showToast]
+    );
+
+    const handleSelectDataset = useCallback(
+        (newId) => {
+            if (abortControllerRef.current) {
+                abortControllerRef.current.abort();
+            }
+            abortControllerRef.current = new AbortController();
+            resetForDatasetSwitch();
+            setVisitedTabs(new Set(["overview"]));
+            invalidateClientQueryCache();
+            onSelectDataset?.(newId);
+        },
+        [onSelectDataset, resetForDatasetSwitch]
+    );
+
+    const activeDataset = useMemo(
+        () => datasets.find((d) => String(d.id) === String(selectedId)) || null,
+        [datasets, selectedId]
+    );
+
+    const datasetName = activeDataset?.original_filename || activeDataset?.name || (selectedId ? `Dataset #${selectedId}` : "");
+    const cleanSlug = (datasetName || "dataset").replace(/\.[^/.]+$/, "").replace(/[^a-zA-Z0-9_-]/g, "_");
+    const rowCount = activeDataset?.row_count ?? profile?.overview?.total_rows ?? null;
+    const colCount = activeDataset?.column_count ?? profile?.overview?.total_columns ?? profile?.columns?.length ?? null;
+
+    const hasTemporal = useMemo(() => {
+        if (!profile?.columns) return false;
+        return profile.columns.some((c) => c.semantic_type === "temporal" || c.semantic_type === "datetime" || c.role === "date");
+    }, [profile]);
+
+    const flatFilterEntries = useMemo(
+        () => Object.entries(combinedFilters || {}).filter(([k]) => k !== "__logic" && k !== "__conditions"),
+        [combinedFilters]
+    );
+
+    const activeFilterCount = useMemo(() => {
+        const flatCount = flatFilterEntries.reduce((count, [, val]) => {
+            if (Array.isArray(val)) return count + val.length;
+            if (val && typeof val === "object" && (val.min != null || val.max != null || val.start != null || val.end != null)) return count + 1;
+            if (val != null && val !== "") return count + 1;
+            return count;
+        }, 0);
+        return (filterConditions?.length || 0) + flatCount;
+    }, [flatFilterEntries, filterConditions]);
+
+    const handleRemoveCondition = useCallback(
+        (condId) => {
+            setFilterConditions((prev) => prev.filter((c) => c.id !== condId));
+        },
+        [setFilterConditions]
+    );
+
+    const handleRemoveFilter = useCallback(
+        (column, specificVal = null) => {
+            if (crossFilter?.column === column) {
+                if (specificVal == null) setCrossFilter(null);
+                else {
+                    const rem = crossFilter.values.filter((v) => v !== specificVal);
+                    setCrossFilter(rem.length > 0 ? { column, values: rem } : null);
+                }
+            }
+            setFilters((prev) => {
+                const updated = { ...prev };
+                if (specificVal != null && Array.isArray(updated[column])) {
+                    const nextArr = updated[column].filter((v) => v !== specificVal);
+                    if (nextArr.length === 0) delete updated[column];
+                    else updated[column] = nextArr;
+                } else {
+                    delete updated[column];
+                }
+                return updated;
+            });
+        },
+        [crossFilter, setCrossFilter, setFilters]
+    );
+
+    const handleClearAllWithUndo = useCallback(() => {
+        clearAllFilters();
+        showToast("Cleared all filters", "neutral", true);
+    }, [clearAllFilters, showToast]);
+
+    const handleRefreshClick = useCallback(async () => {
+        if (refreshing || loading || !selectedId) return;
+        setRefreshing(true);
+        try {
+            invalidateClientQueryCache(selectedId);
+            const res = await onRefresh?.(true);
+            if (res && res.ok === false) {
+                throw res.error || new Error("Failed to refresh dataset profile");
+            }
+            setLastUpdatedAt(Date.now());
+            setSecondsAgo(0);
+            showToast("Dataset profile & metrics refreshed", "success");
+        } catch {
+            showToast("Failed to refresh dataset profile — kept last valid data", "danger");
+        } finally {
+            setRefreshing(false);
+        }
+    }, [refreshing, loading, selectedId, onRefresh, showToast]);
+
+    // Export handlers: CSV (filtered rows), JSON snapshot, Dashboard PNG, Copy link
+    const buildExportFilename = useCallback(
+        (ext) => `${cleanSlug}-${activeTab}-${new Date().toISOString().slice(0, 10)}.${ext}`,
+        [cleanSlug, activeTab]
+    );
+
+    const handleExportCSV = useCallback(async () => {
+        if (!selectedId || exporting) return;
+        setExporting(true);
+        try {
+            const res = await exportFilteredDataset(selectedId, {
+                filters: combinedFilters,
+                filterLogic,
+                conditions: filterConditions
+            });
+            const blob = new Blob([res.data], { type: "text/csv;charset=utf-8;" });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement("a");
+            link.href = url;
+            link.setAttribute("download", buildExportFilename("csv"));
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            URL.revokeObjectURL(url);
+            const filteredHdr = res.headers?.["x-filtered-row-count"];
+            showToast(
+                filteredHdr != null
+                    ? `Exported ${Number(filteredHdr).toLocaleString()} filtered CSV rows`
+                    : "Exported filtered CSV",
+                "success"
+            );
+        } catch {
+            showToast("CSV export failed", "danger");
+        } finally {
+            setExporting(false);
+        }
+    }, [selectedId, exporting, combinedFilters, filterLogic, filterConditions, buildExportFilename, showToast]);
+
+    const handleExportJSON = useCallback(() => {
+        try {
+            const payload = {
+                schemaVersion: 1,
+                datasetId: selectedId,
+                datasetName,
+                exportedAt: new Date().toISOString(),
+                activeTab,
+                paletteId: activePalette?.id || "spectrum",
+                filterLogic,
+                activeConditions: filterConditions,
+                crossFilter,
+                viewState: { selectedMeasure, aggregation, granularity },
+                rowCounts: {
+                    filtered: activeFilterCount > 0 ? filteredRowCount : rowCount,
+                    total: rowCount
+                },
+                profileSummary: profile?.overview || null,
+                columns: (profile?.columns || []).map((c) => ({
+                    column: c.column,
+                    semantic_type: c.semantic_type,
+                    role: c.role,
+                    missing_pct: c.missing_pct,
+                    distinct_count: c.distinct_count
+                }))
+            };
+            const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+            const url = URL.createObjectURL(blob);
+            const link = document.createElement("a");
+            link.href = url;
+            link.setAttribute("download", buildExportFilename("json"));
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            URL.revokeObjectURL(url);
+            showToast("Exported JSON snapshot", "success");
+        } catch {
+            showToast("JSON snapshot export failed", "danger");
+        }
+    }, [
+        selectedId,
+        datasetName,
+        activeTab,
+        activePalette,
+        filterLogic,
+        filterConditions,
+        crossFilter,
+        selectedMeasure,
+        aggregation,
+        granularity,
+        activeFilterCount,
+        filteredRowCount,
+        rowCount,
+        profile,
+        buildExportFilename,
+        showToast
+    ]);
+
+    const handleExportPNG = useCallback(async () => {
+        if (exporting) return;
+        setExporting(true);
+        try {
+            const filterSummary =
+                activeFilterCount > 0
+                    ? `${activeFilterCount} filter(s) (${filterLogic})`
+                    : "All rows";
+            const { blob, width, height } = await exportDashboardPng({
+                containerEl: workspaceRef.current,
+                datasetName,
+                activeTab,
+                filterSummary,
+                paletteName: activePalette?.name || ""
+            });
+            const pngUrl = URL.createObjectURL(blob);
+            const link = document.createElement("a");
+            link.href = pngUrl;
+            link.setAttribute("download", buildExportFilename("png"));
+            document.body.appendChild(link);
+            link.click();
+            document.body.removeChild(link);
+            URL.revokeObjectURL(pngUrl);
+            showToast(`Exported PNG dashboard (${width}×${height})`, "success");
+        } catch (err) {
+            showToast(err?.message || "PNG export failed", "danger");
+        } finally {
+            setExporting(false);
+        }
+    }, [exporting, activeFilterCount, filterLogic, datasetName, activeTab, activePalette, buildExportFilename, showToast]);
+
+    const handleCopyLink = useCallback(async () => {
+        try {
+            if (!navigator.clipboard?.writeText) {
+                throw new Error("Clipboard unavailable");
+            }
+            await navigator.clipboard.writeText(window.location.href);
+            showToast("Copied shareable link to this view", "success");
+        } catch {
+            showToast("Could not access clipboard — copy URL from the address bar", "warning");
+        }
+    }, [showToast]);
+
+    // Unified keyboard shortcuts handler
+    useEffect(() => {
+        const onKeyDown = (e) => {
+            const tag = (e.target?.tagName || "").toLowerCase();
+            const isTyping = tag === "input" || tag === "textarea" || tag === "select" || e.target?.isContentEditable;
+            const mod = e.metaKey || e.ctrlKey;
+            const k = e.key.toLowerCase();
+
+            if (mod && k === "k") {
+                e.preventDefault();
+                setIsPaletteOpen((o) => !o);
+                return;
+            }
+            if (mod && e.shiftKey && k === "u") {
+                e.preventDefault();
+                onOpenUpload?.();
+                return;
+            }
+            if (mod && !e.shiftKey && k === "e") {
+                e.preventDefault();
+                window.dispatchEvent(new CustomEvent("sightloom:toggle-export"));
+                return;
+            }
+            if (mod && e.shiftKey && k === "f") {
+                e.preventDefault();
+                setIsFilterDrawerOpen(true);
+                return;
+            }
+            if (e.key === "Escape") {
+                if (isShortcutsOpen) setIsShortcutsOpen(false);
+                else if (isFilterDrawerOpen) setIsFilterDrawerOpen(false);
+                else if (isPaletteOpen) setIsPaletteOpen(false);
+                else if (crossFilter) {
+                    setCrossFilter(null);
+                    showToast("Cleared cross-filter", "neutral");
+                }
+                return;
+            }
+            if (isTyping || mod || e.altKey) return;
+
+            if (e.key === "/") {
+                e.preventDefault();
+                setIsPaletteOpen(true);
+            } else if (k === "f") {
+                e.preventDefault();
+                setIsFilterDrawerOpen(true);
+            } else if (k === "r") {
+                e.preventDefault();
+                handleRefreshClick();
+            } else if (k === "e") {
+                e.preventDefault();
+                window.dispatchEvent(new CustomEvent("sightloom:toggle-export"));
+            } else if (k === "p") {
+                e.preventDefault();
+                window.dispatchEvent(new CustomEvent("sightloom:toggle-palette"));
+            } else if (e.key === "?") {
+                e.preventDefault();
+                setIsShortcutsOpen((o) => !o);
+            } else if (/^[1-7]$/.test(e.key)) {
+                const targetTab = TAB_ORDER[Number(e.key) - 1];
+                if (targetTab) {
+                    e.preventDefault();
+                    handleTabChange(targetTab);
+                }
+            }
+        };
+        window.addEventListener("keydown", onKeyDown);
+        return () => window.removeEventListener("keydown", onKeyDown);
+    }, [
+        isPaletteOpen,
+        isShortcutsOpen,
+        isFilterDrawerOpen,
+        crossFilter,
+        setCrossFilter,
+        handleTabChange,
+        handleRefreshClick,
+        onOpenUpload,
+        showToast
+    ]);
+
+    // Drag-and-drop upload anywhere on page
+    const handleDropFile = async (e) => {
+        e.preventDefault();
+        setIsDraggingFile(false);
+        const file = e.dataTransfer?.files?.[0];
+        if (!file) return;
+        const workspaceId = activeDataset?.workspace_id || 1;
+        setUploadProgress(15);
+        try {
+            const formData = new FormData();
+            formData.append("file", file);
+            const res = await uploadDataset(workspaceId, formData, (evt) => {
+                if (evt.total) setUploadProgress(Math.round((evt.loaded / evt.total) * 100));
+            });
+            setUploadProgress(null);
+            const newId = res.data?.id;
+            showToast(`Uploaded ${file.name}`, "success");
+            await onRefresh?.();
+            if (newId) handleSelectDataset(String(newId));
+        } catch (err) {
+            setUploadProgress(null);
+            showToast(err.response?.data?.detail || "Upload failed", "danger");
+        }
+    };
+
+    if (!selectedId) {
+        return (
+            <DatasetPickerState
+                datasets={datasets}
+                onSelectDataset={handleSelectDataset}
+                onOpenUpload={onOpenUpload}
+            />
+        );
+    }
+
+    const updatedLabel = (() => {
+        if (secondsAgo < 10) return "Just now";
+        try {
+            const rtf = new Intl.RelativeTimeFormat("en", { numeric: "auto" });
+            if (secondsAgo < 60) return rtf.format(-secondsAgo, "second");
+            const mins = Math.floor(secondsAgo / 60);
+            if (mins < 60) return rtf.format(-mins, "minute");
+            const hrs = Math.floor(mins / 60);
+            if (hrs < 24) return rtf.format(-hrs, "hour");
+            return rtf.format(-Math.floor(hrs / 24), "day");
+        } catch {
+            return `${secondsAgo}s ago`;
+        }
+    })();
+
+    return (
+        <div
+            ref={workspaceRef}
+            onDragOver={(e) => {
+                e.preventDefault();
+                setIsDraggingFile(true);
+            }}
+            onDragLeave={(e) => {
+                if (e.currentTarget === e.target) setIsDraggingFile(false);
+            }}
+            onDrop={handleDropFile}
+            className="max-w-[1440px] mx-auto w-full space-y-6 relative"
+        >
+            {/* 1px scroll sentinel for sticky chrome border & compact state */}
+            <div ref={sentinelRef} className="h-px w-full pointer-events-none" aria-hidden="true" />
+            {/* Live region for screen-reader filter & toast announcements */}
+            <div aria-live="polite" className="sr-only">
+                {toast?.message ? String(toast.message) : ""}
+                {activeFilterCount > 0 ? ` ${activeFilterCount} active filters.` : ""}
+            </div>
+            {/* Drag-and-drop overlay */}
+            {isDraggingFile && (
+                <div
+                    style={{ zIndex: "var(--z-modal)" }}
+                    className="fixed inset-0 bg-black/50 flex items-center justify-center p-6 pointer-events-none"
+                >
+                    <div className="p-8 rounded-[var(--radius-xl)] bg-[var(--surface)] border-2 border-dashed border-[var(--accent)] text-center space-y-2">
+                        <Upload size={28} strokeWidth={1.5} className="mx-auto text-[var(--accent)]" />
+                        <p className="text-sm font-semibold text-[var(--text)]">Drop dataset file to upload</p>
+                        <p className="text-xs text-[var(--text-muted)]">CSV, TSV, XLSX, JSON, or Parquet</p>
+                    </div>
+                </div>
+            )}
+
+            {uploadProgress != null && (
+                <div className="p-3 rounded-[var(--radius-lg)] border border-[var(--border)] bg-[var(--surface)] space-y-1.5">
+                    <div className="flex justify-between text-xs text-[var(--text-muted)]">
+                        <span>Uploading dataset...</span>
+                        <span className="font-mono tabular-nums">{uploadProgress}%</span>
+                    </div>
+                    <div className="h-1.5 w-full rounded bg-[var(--surface-raised)] overflow-hidden">
+                        <div className="h-full bg-[var(--accent)] transition-all" style={{ width: `${uploadProgress}%` }} />
+                    </div>
+                </div>
+            )}
+
+            {/* Sticky Chrome: Global Toolbar + Tab Bar */}
+            <div
+                ref={chromeRef}
+                style={{ zIndex: "var(--z-sticky)" }}
+                className={`sticky top-0 -mx-4 sm:-mx-6 md:-mx-8 px-4 sm:px-6 md:px-8 bg-[var(--bg)] pt-3 pb-0 space-y-2 transition-colors ${
+                    isScrolled ? "border-b border-[var(--border)]" : ""
+                }`}
+            >
+                <div className={`rounded-[var(--radius-xl)] border border-[var(--border)] bg-[var(--surface)] transition-all ${
+                    isScrolled ? "px-3 py-2 space-y-2" : "p-3.5 space-y-3"
+                }`}>
+                    <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                        {/* Left: Dataset Switcher & Row/Col Chips */}
+                        <div className="flex flex-wrap items-center gap-2">
+                            <div className="flex items-center gap-2">
+                                <span className="flex h-7 w-7 items-center justify-center rounded-[var(--radius-md)] bg-[var(--accent-subtle)] text-[var(--accent)]">
+                                    <Database size={16} strokeWidth={1.5} />
+                                </span>
+                                <Select
+                                    size="sm"
+                                    value={String(selectedId)}
+                                    onChange={(e) => handleSelectDataset(e.target.value)}
+                                    aria-label="Select dataset"
+                                    className="max-w-[260px] truncate font-medium"
+                                >
+                                    {datasets.map((ds) => (
+                                        <option key={ds.id} value={String(ds.id)}>
+                                            {ds.original_filename || ds.name}
+                                        </option>
+                                    ))}
+                                </Select>
+                            </div>
+
+                            {rowCount != null && (
+                                <span className="px-2 py-0.5 rounded-[var(--radius-sm)] bg-[var(--surface-raised)] border border-[var(--border)] font-mono tabular-nums text-[11px] text-[var(--text-muted)]">
+                                    {activeFilterCount > 0 && filteredRowCount != null
+                                        ? `${filteredRowCount.toLocaleString()} of ${rowCount.toLocaleString()} rows`
+                                        : `${rowCount.toLocaleString()} rows`}
+                                </span>
+                            )}
+                            {colCount != null && (
+                                <button
+                                    type="button"
+                                    onClick={() => handleTabChange("profile")}
+                                    title="Open Data Profile"
+                                    aria-label="Open Data Profile"
+                                    className="px-2 py-0.5 rounded-[var(--radius-sm)] bg-[var(--surface-raised)] border border-[var(--border)] hover:border-[var(--accent)] font-mono tabular-nums text-[11px] text-[var(--text-muted)] cursor-pointer transition-colors"
+                                >
+                                    {colCount.toLocaleString()} cols
+                                </button>
+                            )}
+                        </div>
+
+                        {/* Right: Actions (no duplicate theme toggle or search; top bar owns both) */}
+                        <div className="flex flex-wrap items-center gap-2 shrink-0">
+                            <span
+                                className="text-[11px] text-[var(--text-faint)] hidden xl:inline font-mono tabular-nums"
+                                title={`Last refreshed: ${new Date(lastUpdatedAt).toLocaleString()}`}
+                            >
+                                {updatedLabel}
+                            </span>
+
+                            <PalettePopover onNotify={showToast} />
+
+                            <Button
+                                size="sm"
+                                variant={activeFilterCount > 0 ? "primary" : "secondary"}
+                                icon={<Filter size={14} strokeWidth={1.5} />}
+                                onClick={() => setIsFilterDrawerOpen(true)}
+                            >
+                                <span>Filters</span>
+                                {activeFilterCount > 0 && (
+                                    <span className="ml-0.5 font-mono tabular-nums">({activeFilterCount})</span>
+                                )}
+                            </Button>
+
+                            <IconButton
+                                label="Refresh dataset profile (R)"
+                                size="sm"
+                                loading={loading || refreshing}
+                                onClick={handleRefreshClick}
+                            >
+                                <RefreshCw size={16} strokeWidth={1.5} />
+                            </IconButton>
+
+                            <Popover
+                                toggleEvent="sightloom:toggle-export"
+                                trigger={
+                                    <Button size="sm" variant="secondary" loading={exporting} icon={<Download size={14} strokeWidth={1.5} />}>
+                                        Export
+                                    </Button>
+                                }
+                            >
+                                {(close) => (
+                                    <div className="w-52 space-y-1">
+                                        <button
+                                            type="button"
+                                            onClick={() => { close(); handleExportCSV(); }}
+                                            className="w-full text-left px-2.5 py-1.5 rounded hover:bg-[var(--surface-hover)] text-xs cursor-pointer"
+                                        >
+                                            CSV (filtered rows)
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => { close(); handleExportJSON(); }}
+                                            className="w-full text-left px-2.5 py-1.5 rounded hover:bg-[var(--surface-hover)] text-xs cursor-pointer"
+                                        >
+                                            JSON snapshot
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => { close(); handleExportPNG(); }}
+                                            className="w-full text-left px-2.5 py-1.5 rounded hover:bg-[var(--surface-hover)] text-xs cursor-pointer"
+                                        >
+                                            PNG of dashboard
+                                        </button>
+                                        <button
+                                            type="button"
+                                            onClick={() => {
+                                                close();
+                                                handleCopyLink();
+                                            }}
+                                            className="w-full text-left px-2.5 py-1.5 rounded hover:bg-[var(--surface-hover)] text-xs cursor-pointer border-t border-[var(--border)] mt-1 pt-2"
+                                        >
+                                            Copy link to this view
+                                        </button>
+                                    </div>
+                                )}
+                            </Popover>
+
+                            <IconButton label="Keyboard shortcuts (?)" size="sm" onClick={() => setIsShortcutsOpen(true)}>
+                                <Keyboard size={16} strokeWidth={1.5} />
+                            </IconButton>
+                        </div>
+                    </div>
+
+                    {/* Header detection banner */}
+                    {profile?.header_info &&
+                        profile.header_info.confidence < 0.62 &&
+                        !profile?.overrides?.header_banner_dismissed && (
+                            <div className="px-3.5 py-2.5 rounded-[var(--radius-lg)] border border-[var(--border-strong)] bg-[var(--surface-raised)] flex flex-wrap items-center justify-between gap-2 text-xs">
+                                <span className="text-[var(--text)]">
+                                    Couldn&apos;t confirm a header row. Using generated column names.
+                                </span>
+                                <div className="flex items-center gap-2 shrink-0">
+                                    <Button size="sm" variant="secondary" onClick={() => handleTabChange("profile")}>
+                                        Edit names
+                                    </Button>
+                                    <Button
+                                        size="sm"
+                                        variant="primary"
+                                        onClick={async () => {
+                                            await updateDatasetOverrides(selectedId, { use_first_row_as_header: true });
+                                            onRefresh?.();
+                                        }}
+                                    >
+                                        Use first row as header
+                                    </Button>
+                                    <Button
+                                        size="sm"
+                                        variant="ghost"
+                                        onClick={async () => {
+                                            await updateDatasetOverrides(selectedId, { header_banner_dismissed: true });
+                                            onRefresh?.();
+                                        }}
+                                    >
+                                        Dismiss
+                                    </Button>
+                                </div>
+                            </div>
+                        )}
+
+                    {/* Multi-sheet selector */}
+                    {profile?.sheets?.length > 1 && (
+                        <div className="flex items-center gap-2 text-xs">
+                            <span className="text-[var(--text-muted)]">Sheet:</span>
+                            <Select
+                                size="sm"
+                                value={profile.selected_sheet || profile.sheets[0]}
+                                onChange={async (e) => {
+                                    await updateDatasetOverrides(selectedId, { selected_sheet: e.target.value });
+                                    onRefresh?.();
+                                }}
+                            >
+                                {profile.sheets.map((s) => (
+                                    <option key={s} value={s}>{s}</option>
+                                ))}
+                            </Select>
+                        </div>
+                    )}
+
+                    {/* Parse warnings */}
+                    {profile?.parse_warnings?.length > 0 && (
+                        <details className="text-xs text-[var(--text-muted)]">
+                            <summary className="cursor-pointer font-medium text-[var(--warning)]">
+                                {profile.parse_warnings.length} parse warning(s)
+                            </summary>
+                            <ul className="mt-1 pl-4 list-disc space-y-0.5 text-[11px] font-mono">
+                                {profile.parse_warnings.slice(0, 10).map((w, i) => (
+                                    <li key={i}>Row {w.row}: {w.issue}</li>
+                                ))}
+                            </ul>
+                        </details>
+                    )}
+
+                    {/* Active Filter & Cross-Filter Chips */}
+                    {activeFilterCount > 0 && (
+                        <div className="pt-2.5 border-t border-[var(--border)] flex flex-wrap items-center gap-2">
+                            <span className="text-[11px] font-medium text-[var(--text-muted)]">
+                                Active Filters:
+                            </span>
+                            {filterConditions.length > 1 && (
+                                <button
+                                    type="button"
+                                    onClick={() => setFilterLogic(filterLogic === "AND" ? "OR" : "AND")}
+                                    className="px-2 py-0.5 rounded-[var(--radius-sm)] bg-[var(--accent-subtle)] text-[var(--accent)] text-[10px] font-mono font-semibold cursor-pointer hover:opacity-80"
+                                    title="Click to toggle AND / OR logic"
+                                >
+                                    {filterLogic}
+                                </button>
+                            )}
+
+                            {filterConditions.map((cond) => (
+                                <Chip key={cond.id} active onRemove={() => handleRemoveCondition(cond.id)}>
+                                    {formatConditionChip(cond)}
+                                </Chip>
+                            ))}
+
+                            {flatFilterEntries.map(([col, val]) => {
+                                if (Array.isArray(val)) {
+                                    return val.map((item) => (
+                                        <Chip key={`${col}-${item}`} active onRemove={() => handleRemoveFilter(col, item)}>
+                                            {col} = {item}
+                                        </Chip>
+                                    ));
+                                }
+                                if (val && typeof val === "object") {
+                                    const rangeText =
+                                        val.min != null && val.max != null
+                                            ? `${val.min} – ${val.max}`
+                                            : val.start != null && val.end != null
+                                                ? `${val.start} → ${val.end}`
+                                                : JSON.stringify(val);
+                                    return (
+                                        <Chip key={col} active onRemove={() => handleRemoveFilter(col)}>
+                                            {col}: {rangeText}
+                                        </Chip>
+                                    );
+                                }
+                                return (
+                                    <Chip key={col} active onRemove={() => handleRemoveFilter(col)}>
+                                        {col}: {String(val)}
+                                    </Chip>
+                                );
+                            })}
+
+                            <Button size="sm" variant="ghost" onClick={handleClearAllWithUndo}>
+                                Clear all
+                            </Button>
+                        </div>
+                    )}
+                </div>
+
+                <div className="flex items-center gap-1 border-b border-[var(--border)] overflow-x-auto no-scrollbar text-xs">
+                    {[
+                        { id: "overview", label: "Overview" },
+                        { id: "profile", label: "Data Profile" },
+                        { id: "distributions", label: "Distributions" },
+                        { id: "relationships", label: "Relationships" },
+                        { id: "trends", label: "Trends", dot: hasTemporal },
+                        { id: "comparisons", label: "Comparisons" },
+                        { id: "quality", label: "Data Quality" }
+                    ].map((t) => {
+                        const isAct = activeTab === t.id;
+                        return (
+                            <button
+                                key={t.id}
+                                type="button"
+                                onClick={() => handleTabChange(t.id)}
+                                className={`min-h-[44px] sm:min-h-0 px-3.5 py-2.5 font-medium whitespace-nowrap inline-flex items-center gap-2 border-b-2 -mb-px cursor-pointer transition-colors ${isAct
+                                    ? "border-[var(--accent)] text-[var(--text)] font-semibold"
+                                    : "border-transparent text-[var(--text-muted)] hover:text-[var(--text)]"
+                                    }`}
+                            >
+                                <span>{t.label}</span>
+                                {t.dot && <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent)]" />}
+                            </button>
+                        );
+                    })}
+                </div>
+            </div>
+
+            {/* Active Tab Content */}
+            {loading && !profile ? (
+                <div className="py-20 flex flex-col items-center justify-center text-xs text-[var(--text-muted)] space-y-3">
+                    <div className="w-6 h-6 rounded-full border-2 border-[var(--border-strong)] border-t-[var(--accent)] animate-spin" />
+                    <span>Loading dataset profile...</span>
+                </div>
+            ) : (
+                <div className="relative w-full">
+                    {visitedTabs.has("overview") && (
+                        <div className={activeTab === "overview" ? "block" : "hidden"}>
+                            <ExplorationOverviewTab
+                                datasetId={selectedId}
+                                profile={profile}
+                                advancedEda={advancedEda}
+                                insightsData={insightsData}
+                                activeFilters={combinedFilters}
+                                crossFilter={crossFilter}
+                                onCrossFilter={toggleCrossFilter}
+                                onApplyFilter={(col, val) => toggleCrossFilter(col, Array.isArray(val) ? val[0] : val, false)}
+                                onClearFilters={handleClearAllWithUndo}
+                                onFilteredRowCountChange={setFilteredRowCount}
+                                kpiOverrides={kpiOverrides}
+                                onUpdateKpiOverride={updateKpiOverride}
+                                onNavigateTab={handleTabChange}
+                                onAskFollowUp={onAskFollowUp}
+                                onNotify={showToast}
+                            />
+                        </div>
+                    )}
+
+                    <Suspense
+                        fallback={
+                            <div className="min-h-[420px] rounded-[var(--radius-xl)] border border-[var(--border)] bg-[var(--surface)] flex items-center justify-center text-xs text-[var(--text-muted)]">
+                                Loading view...
+                            </div>
+                        }
+                    >
+                        {visitedTabs.has("profile") && (
+                            <div className={activeTab === "profile" ? "block" : "hidden"}>
+                                <DataProfileTab
+                                    datasetId={selectedId}
+                                    profile={profile}
+                                    initialHighlightCol={jumpColumn}
+                                    filters={combinedFilters}
+                                    cleaningSteps={activeCleaningSteps}
+                                    filteredRowCount={filteredRowCount}
+                                    onQuickAction={handleProfileQuickAction}
+                                    onOpenCalculation={setCalcDrawerSpec}
+                                    onRefresh={onRefresh}
+                                />
+                            </div>
+                        )}
+
+                        {visitedTabs.has("distributions") && (
+                            <div className={activeTab === "distributions" ? "block" : "hidden"}>
+                                <DistributionsTab
+                                    datasetId={selectedId}
+                                    profile={profile}
+                                    advancedEda={advancedEda}
+                                    activeFilters={combinedFilters}
+                                    cleaningSteps={activeCleaningSteps}
+                                    filteredRowCount={filteredRowCount}
+                                    onApplyFilter={handleApplyTabFilter}
+                                    onOpenCalculation={setCalcDrawerSpec}
+                                    onRefresh={onRefresh}
+                                />
+                            </div>
+                        )}
+
+                        {visitedTabs.has("relationships") && (
+                            <div className={activeTab === "relationships" ? "block" : "hidden"}>
+                                <RelationshipsTab
+                                    datasetId={selectedId}
+                                    profile={profile}
+                                    advancedEda={advancedEda}
+                                    activeFilters={combinedFilters}
+                                    cleaningSteps={activeCleaningSteps}
+                                    filteredRowCount={filteredRowCount}
+                                    onApplyFilter={handleApplyTabFilter}
+                                    onNavigateTab={handleTabChange}
+                                    onOpenCalculation={setCalcDrawerSpec}
+                                />
+                            </div>
+                        )}
+
+                        {visitedTabs.has("trends") && (
+                            <div className={activeTab === "trends" ? "block" : "hidden"}>
+                                <TrendsTab
+                                    datasetId={selectedId}
+                                    profile={profile}
+                                    activeFilters={combinedFilters}
+                                    cleaningSteps={activeCleaningSteps}
+                                    filteredRowCount={filteredRowCount}
+                                    onApplyFilter={handleApplyTabFilter}
+                                    onRefresh={onRefresh}
+                                    onNavigateTab={handleTabChange}
+                                    onOpenCalculation={setCalcDrawerSpec}
+                                />
+                            </div>
+                        )}
+
+                        {visitedTabs.has("comparisons") && (
+                            <div className={activeTab === "comparisons" ? "block" : "hidden"}>
+                                <ComparisonsTab
+                                    datasetId={selectedId}
+                                    profile={profile}
+                                    activeFilters={combinedFilters}
+                                    cleaningSteps={activeCleaningSteps}
+                                    filteredRowCount={filteredRowCount}
+                                    onApplyFilter={handleApplyTabFilter}
+                                    onNavigateTab={handleTabChange}
+                                    onOpenCalculation={setCalcDrawerSpec}
+                                />
+                            </div>
+                        )}
+
+                        {visitedTabs.has("quality") && (
+                            <div className={activeTab === "quality" ? "block" : "hidden"}>
+                                <DataQualityTab
+                                    profile={profile}
+                                    advancedEda={advancedEda}
+                                    cleaningSteps={cleaningSteps}
+                                    onAddCleaningStep={(step) => {
+                                        addCleaningStep(step);
+                                        showToast(`Added cleaning step: ${step.label}`, "success");
+                                    }}
+                                    onToggleCleaningStep={toggleCleaningStep}
+                                    onRemoveCleaningStep={removeCleaningStep}
+                                    onUndoCleaning={undoCleaning}
+                                    onRedoCleaning={redoCleaning}
+                                    canUndoCleaning={canUndoCleaning}
+                                    canRedoCleaning={canRedoCleaning}
+                                    filteredRowCount={filteredRowCount}
+                                />
+                            </div>
+                        )}
+                    </Suspense>
+                </div>
+            )}
+
+            {/* Global Filter Builder Drawer */}
+            <GlobalFilterDrawer
+                isOpen={isFilterDrawerOpen}
+                onClose={() => setIsFilterDrawerOpen(false)}
+                profile={profile}
+                activeConditions={filterConditions}
+                activeFilters={filters}
+                filterLogic={filterLogic}
+                onChangeLogic={setFilterLogic}
+                onApplyFilters={(nextConditions, nextLogic) => {
+                    setFilterConditions(nextConditions || []);
+                    setFilterLogic(nextLogic || "AND");
+                    showToast(
+                        nextConditions?.length
+                            ? `Applied ${nextConditions.length} filter condition${nextConditions.length === 1 ? "" : "s"} (${nextLogic || "AND"})`
+                            : "Cleared filter conditions",
+                        "success"
+                    );
+                }}
+                onClearAll={handleClearAllWithUndo}
+            />
+
+            {/* Command Palette */}
+            <CommandPalette
+                isOpen={isPaletteOpen}
+                onClose={() => setIsPaletteOpen(false)}
+                datasets={datasets}
+                profile={profile}
+                onSelectDataset={handleSelectDataset}
+                onSelectTab={handleTabChange}
+                onJumpToColumn={(col) => {
+                    setJumpColumn(col);
+                    handleTabChange("profile");
+                }}
+                onOpenFilters={() => setIsFilterDrawerOpen(true)}
+                onExportCSV={handleExportCSV}
+                onToggleTheme={toggleTheme}
+                onRefresh={handleRefreshClick}
+            />
+
+            {/* Keyboard Shortcuts Modal */}
+            <ShortcutSheetModal isOpen={isShortcutsOpen} onClose={() => setIsShortcutsOpen(false)} />
+
+            {/* How is this calculated? Lineage Drawer */}
+            <HowCalculatedDrawer
+                isOpen={Boolean(calcDrawerSpec)}
+                onClose={() => setCalcDrawerSpec(null)}
+                spec={calcDrawerSpec}
+            />
+
+            {/* Floating Toast with optional Undo */}
+            {toast && (
+                <div style={{ zIndex: "var(--z-toast)" }} className="fixed bottom-5 right-5 flex items-center gap-2">
+                    <Toast
+                        tone={toast.tone}
+                        message={
+                            <span className="flex items-center gap-2">
+                                <span>{toast.message}</span>
+                                {toast.showUndo && canUndoClear && (
+                                    <button
+                                        type="button"
+                                        onClick={() => {
+                                            undoClearFilters();
+                                            setToast(null);
+                                        }}
+                                        className="underline font-semibold text-[var(--accent)] cursor-pointer"
+                                    >
+                                        Undo
+                                    </button>
+                                )}
+                            </span>
+                        }
+                        onClose={() => setToast(null)}
+                    />
+                </div>
+            )}
+        </div>
+    );
+}

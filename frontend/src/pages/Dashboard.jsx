@@ -1,0 +1,533 @@
+import React, { useEffect, useState, useCallback, useMemo } from "react";
+import { useNavigate, useLocation } from "react-router-dom";
+import {
+    getDatasets,
+    getDatasetProfile,
+    getDatasetAdvancedEda,
+    getDatasetInsights,
+    getDatasetAiInsights,
+    getPredictionJobs,
+    getUserActivitySummary
+} from "../services/api";
+import { useAuth } from "../context/AuthContext";
+
+import Sidebar from "../components/dashboard/Sidebar";
+import DashboardHeader from "../components/dashboard/DashboardHeader";
+import WorkspaceOverview from "../components/dashboard/WorkspaceOverview";
+import MyDatasetsView from "../components/dashboard/MyDatasetsView";
+import RecentActivityView from "../components/dashboard/RecentActivityView";
+import WorkspaceSettingsView from "../components/dashboard/WorkspaceSettingsView";
+import DatasetUpload from "../components/DatasetUpload";
+import AskDatavynWorkspace from "../components/chat/AskDatavynWorkspace";
+import PredictiveWorkspace from "../components/dashboard/PredictiveWorkspace";
+import ExplorationsWorkspace from "../components/explorations/ExplorationsWorkspace";
+import Modal from "../components/common/Modal";
+
+// Preserves compatibility references: DatasetOverview, ExecutiveSummary, InsightsSection, RecommendationSection, AnalyticsCharts, AnomalyDiagnostics
+
+export default function Dashboard() {
+    const navigate = useNavigate();
+    const location = useLocation();
+    const { user, token, isAuthenticated, logout } = useAuth();
+
+    // -------------------------------------------------------------------------
+    // Dashboard Navigation & Core State
+    // -------------------------------------------------------------------------
+    const [activeTab, setActiveTab] = useState(() => {
+        const params = new URLSearchParams(window.location.search);
+        return params.get("tab") || "overview";
+    });
+    const [pendingAskQuestion, setPendingAskQuestion] = useState("");
+    const [datasets, setDatasets] = useState([]);
+    const [selectedId, setSelectedId] = useState(() => {
+        const params = new URLSearchParams(window.location.search);
+        const urlDs = params.get("dataset");
+        if (urlDs) return urlDs;
+        const stored = sessionStorage.getItem("sightloom_selected_dataset_id");
+        return stored || "";
+    });
+    const [uploadModalOpen, setUploadModalOpen] = useState(false);
+    const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+    const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
+
+    // Real Prediction Jobs Tracking
+    const [predictionJobs, setPredictionJobs] = useState([]);
+    // Real Activity & Login Streak Summary
+    const [activitySummary, setActivitySummary] = useState(null);
+
+    // Data States for Selected Dataset
+    const [profile, setProfile] = useState(null);
+    const [advancedEda, setAdvancedEda] = useState(null);
+    const [insightsData, setInsightsData] = useState(null);
+    const [aiData, setAiData] = useState(null);
+    const detailsAbortRef = React.useRef(null);
+
+    // Loading & Error States
+    const [loadingStats, setLoadingStats] = useState(false);
+    const [loadingAi, setLoadingAi] = useState(false);
+    const [error, setError] = useState("");
+
+    // Active Dataset Object
+    const activeDataset = useMemo(() => {
+        return datasets.find((d) => String(d.id) === String(selectedId)) || null;
+    }, [datasets, selectedId]);
+
+    const [isExitingToAuth, setIsExitingToAuth] = useState(false);
+
+    // Smooth transition from landing/dashboard to authentication screens
+    const handleNavigateToAuth = useCallback((targetUrl = "/login") => {
+        const prefersReducedMotion = typeof window !== "undefined" &&
+            window.matchMedia &&
+            window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+
+        if (prefersReducedMotion) {
+            navigate(targetUrl);
+            return;
+        }
+
+        setIsExitingToAuth(true);
+        setTimeout(() => {
+            navigate(targetUrl, { state: { fromLanding: true } });
+        }, 220);
+    }, [navigate]);
+
+    // Handle Upload Gating for Unauthenticated Users
+    const handleOpenUpload = useCallback(() => {
+        if (!isAuthenticated) {
+            handleNavigateToAuth("/login?redirect=upload");
+            return;
+        }
+        setUploadModalOpen(true);
+    }, [isAuthenticated, handleNavigateToAuth]);
+
+    // Redirect to OAuth callback if provider returned to root / with code & state
+    useEffect(() => {
+        const params = new URLSearchParams(location.search);
+        if (params.get("code") && params.get("state")) {
+            navigate(`/oauth/callback?${params.toString()}`, { replace: true });
+        }
+    }, [location.search, navigate]);
+
+    // Auto-open upload modal if returned from login with ?openUpload=true
+    useEffect(() => {
+        const params = new URLSearchParams(location.search);
+        if (params.get("openUpload") === "true") {
+            if (isAuthenticated) {
+                setUploadModalOpen(true);
+                // Clean up query parameter from address bar
+                window.history.replaceState({}, document.title, location.pathname);
+            }
+        }
+    }, [location, isAuthenticated]);
+
+    // -------------------------------------------------------------------------
+    // Initial Datasets & Activity Summary Fetch
+    // -------------------------------------------------------------------------
+    const loadActivitySummary = useCallback(async () => {
+        if (!isAuthenticated) return;
+        try {
+            const res = await getUserActivitySummary();
+            if (res?.data) {
+                setActivitySummary(res.data);
+            }
+        } catch (err) {
+            console.warn("Failed to load user activity summary:", err);
+        }
+    }, [isAuthenticated]);
+
+    const loadDatasets = useCallback(async () => {
+        setError("");
+        try {
+            const res = await getDatasets();
+            const list = res.data || [];
+            setDatasets(list);
+
+            // Fetch prediction jobs for real statistics if any datasets exist
+            if (list.length > 0) {
+                try {
+                    const jobsRes = await getPredictionJobs(list[0].id);
+                    if (Array.isArray(jobsRes.data)) {
+                        setPredictionJobs(jobsRes.data);
+                    }
+                } catch {
+                    // Prediction jobs endpoint gracefully handles empty or new datasets
+                }
+            }
+        } catch (err) {
+            console.error("Failed to load datasets:", err);
+            // If 401 and not authenticated, we keep datasets empty
+            if (err.response?.status !== 401) {
+                setError(err.response?.data?.detail || "Unable to retrieve datasets. Check your connection.");
+            }
+        }
+    }, []);
+
+    useEffect(() => {
+        loadDatasets();
+        loadActivitySummary();
+    }, [token, isAuthenticated, loadDatasets, loadActivitySummary]);
+
+    // -------------------------------------------------------------------------
+    // Load Dataset Details (Loaded only when a dataset is opened or selected)
+    // -------------------------------------------------------------------------
+    const fetchDatasetDetails = useCallback(async (datasetId, refresh = false) => {
+        if (detailsAbortRef.current) {
+            detailsAbortRef.current.abort();
+        }
+        if (!datasetId) {
+            setProfile(null);
+            setAdvancedEda(null);
+            setInsightsData(null);
+            setAiData(null);
+            return { ok: false };
+        }
+
+        const controller = new AbortController();
+        detailsAbortRef.current = controller;
+
+        setError("");
+        if (!refresh) {
+            setProfile(null);
+            setAdvancedEda(null);
+            setInsightsData(null);
+            setAiData(null);
+        }
+        setLoadingStats(true);
+        setLoadingAi(true);
+
+        const reqParams = refresh ? { refresh: true } : undefined;
+        let coreOk = true;
+        let coreErr = null;
+
+        // Core Statistical Pipeline (Profile, Advanced EDA, Deterministic Insights)
+        try {
+            const [profileRes, edaRes, insightsRes] = await Promise.all([
+                getDatasetProfile(datasetId, { signal: controller.signal, params: reqParams }),
+                getDatasetAdvancedEda(datasetId, { signal: controller.signal, params: reqParams }),
+                getDatasetInsights(datasetId, { signal: controller.signal })
+            ]);
+            if (controller.signal.aborted) return { ok: false, aborted: true };
+
+            setProfile(profileRes.data);
+            setAdvancedEda(edaRes.data);
+            setInsightsData(insightsRes.data);
+        } catch (err) {
+            if (err?.name === "AbortError" || err?.code === "ERR_CANCELED" || controller.signal.aborted) {
+                return { ok: false, aborted: true };
+            }
+            console.error("Error loading statistical intelligence:", err);
+            coreOk = false;
+            coreErr = err;
+            if (!refresh) {
+                setError(err.response?.data?.detail || "Failed to load statistical profile. Please try again.");
+            }
+        } finally {
+            if (!controller.signal.aborted) setLoadingStats(false);
+        }
+
+        // Parallel AI Business Insights Pipeline
+        try {
+            const aiRes = await getDatasetAiInsights(datasetId, { signal: controller.signal });
+            if (!controller.signal.aborted) setAiData(aiRes.data);
+        } catch (err) {
+            if (err?.name === "AbortError" || err?.code === "ERR_CANCELED" || controller.signal.aborted) {
+                return { ok: coreOk, error: coreErr };
+            }
+            console.warn("AI intelligence temporarily unavailable or offline:", err);
+            if (!refresh) {
+                setAiData({
+                    status: "unavailable",
+                    executive_summary: null,
+                    actionable_recommendations: [],
+                    column_explanations: {},
+                    dataset_name: "",
+                    model_used: "fallback"
+                });
+            }
+        } finally {
+            if (!controller.signal.aborted) setLoadingAi(false);
+        }
+
+        return { ok: coreOk, error: coreErr };
+    }, []);
+
+    useEffect(() => {
+        if (selectedId) {
+            fetchDatasetDetails(selectedId);
+        }
+    }, [selectedId, fetchDatasetDetails]);
+
+    // Explicit user action to open a dataset -> routes to Explorations
+    const handleSelectDataset = useCallback((id) => {
+        const cleanId = id ? String(id) : "";
+        setSelectedId(cleanId);
+        if (cleanId) {
+            sessionStorage.setItem("sightloom_selected_dataset_id", cleanId);
+        } else {
+            sessionStorage.removeItem("sightloom_selected_dataset_id");
+        }
+        const params = new URLSearchParams(window.location.search);
+        if (cleanId) {
+            params.set("dataset", cleanId);
+        } else {
+            params.delete("dataset");
+        }
+        window.history.replaceState({}, "", `${window.location.pathname}?${params.toString()}`);
+    }, []);
+
+    const handleTabChange = useCallback((tab) => {
+        setActiveTab(tab);
+        const params = new URLSearchParams(window.location.search);
+        params.set("tab", tab);
+        if (selectedId) {
+            params.set("dataset", selectedId);
+        }
+        window.history.replaceState({}, "", `${window.location.pathname}?${params.toString()}`);
+    }, [selectedId]);
+
+    const handleOpenDataset = useCallback((id) => {
+        handleSelectDataset(id);
+        handleTabChange("explorations");
+    }, [handleSelectDataset, handleTabChange]);
+
+    // Quick action: Explore Data
+    const handleExploreDataAction = useCallback(() => {
+        if (!selectedId && datasets.length > 0) {
+            handleSelectDataset(String(datasets[0].id));
+        }
+        handleTabChange("explorations");
+    }, [selectedId, datasets, handleSelectDataset, handleTabChange]);
+
+    // Disconnect / Sign out session -> returns to Public Landing Page per Section 5
+    const handleDisconnect = async () => {
+        await logout();
+        setDatasets([]);
+        setSelectedId("");
+        sessionStorage.removeItem("sightloom_selected_dataset_id");
+        setProfile(null);
+        setAdvancedEda(null);
+        setInsightsData(null);
+        setAiData(null);
+        navigate("/");
+    };
+
+    const handleUploadSuccess = async (newDataset) => {
+        setUploadModalOpen(false);
+        await loadDatasets();
+        await loadActivitySummary();
+        if (newDataset?.id) {
+            const newId = String(newDataset.id);
+            handleSelectDataset(newId);
+            handleTabChange("explorations");
+        }
+    };
+
+    const isAskTab = activeTab === "ask-sightloom" || activeTab === "ask-datavyn";
+
+    return (
+        <div className={`flex h-full h-screen h-[100dvh] w-full overflow-hidden bg-white dark:bg-[#08090B] text-neutral-900 dark:text-[#F7F8FA] font-sans antialiased selection:bg-blue-500/30 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] animate-landing-enter ${isExitingToAuth
+            ? "opacity-0 scale-[0.985] -translate-y-2 pointer-events-none"
+            : "opacity-100"
+            }`}>
+            {/* Sidebar (Full Viewport Height, Sticky, Self-Contained) */}
+            <Sidebar
+                activeTab={activeTab}
+                onTabChange={handleTabChange}
+                datasetCount={datasets.length}
+                datasets={datasets}
+                selectedDatasetId={selectedId}
+                onSelectDataset={handleSelectDataset}
+                onOpenUpload={handleOpenUpload}
+                insightsCount={insightsData?.insights_count || 0}
+                mobileOpen={mobileMenuOpen}
+                onCloseMobile={() => setMobileMenuOpen(false)}
+                isCollapsed={sidebarCollapsed}
+                onToggleCollapse={() => setSidebarCollapsed((prev) => !prev)}
+            />
+
+            {/* Main Content Area (Independent scroll container) */}
+            <div className="flex-1 flex flex-col min-w-0 min-h-0 h-full overflow-hidden">
+                {/* Header (Pinned at top) */}
+                <DashboardHeader
+                    activeTab={activeTab}
+                    onTabChange={handleTabChange}
+                    datasets={datasets}
+                    predictionJobs={predictionJobs}
+                    onSelectDataset={handleOpenDataset}
+                    onRefresh={() => selectedId && fetchDatasetDetails(selectedId)}
+                    loading={loadingStats || loadingAi}
+                    datasetName={activeDataset?.original_filename || activeDataset?.name}
+                    user={user}
+                    isAuthenticated={isAuthenticated}
+                    onSignOut={handleDisconnect}
+                    onSignIn={() => handleNavigateToAuth("/login")}
+                    onOpenMobileMenu={() => setMobileMenuOpen(true)}
+                />
+
+                {/* Body Content (Independently scrollable viewport, or edge-to-edge studio for Ask Sightloom) */}
+                <main
+                    style={{ scrollPaddingTop: isAskTab ? "0px" : "var(--chrome-h, 112px)" }}
+                    className={
+                        isAskTab
+                            ? "flex-1 min-h-0 flex flex-col overflow-hidden p-0 overscroll-contain"
+                            : `flex-1 overflow-y-auto min-h-0 px-4 sm:px-6 md:px-8 pb-6 sm:pb-8 overscroll-contain ${
+                                  activeTab === "explorations" || activeTab === "explorer" ? "pt-0" : "pt-4 sm:pt-6 md:pt-8"
+                              }`
+                    }
+                >
+                    {isAskTab ? (
+                        <AskDatavynWorkspace
+                            embedded
+                            user={user}
+                            datasets={datasets}
+                            selectedDatasetId={selectedId || (datasets.length > 0 ? String(datasets[0].id) : "")}
+                            onSelectDataset={handleSelectDataset}
+                            onBackToDashboard={() => setActiveTab("overview")}
+                            onNavigateExplorations={() => handleTabChange("explorations")}
+                            onOpenUpload={handleOpenUpload}
+                            initialProfile={profile}
+                            initialQuestion={pendingAskQuestion}
+                            onConsumeInitialQuestion={() => setPendingAskQuestion("")}
+                        />
+                    ) : (
+                    <div className="max-w-7xl w-full mx-auto space-y-6">
+                        {/* Error Alert */}
+                        {error && (
+                            <div className="rounded-2xl border border-rose-200 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/30 p-4 text-xs text-rose-700 dark:text-rose-300 flex items-center justify-between">
+                                <div className="flex items-center gap-2">
+                                    <svg className="w-4 h-4 text-rose-500 dark:text-rose-400 shrink-0" fill="none" viewBox="0 0 24 24" stroke="currentColor">
+                                        <path strokeLinecap="round" strokeLinejoin="round" strokeWidth={2} d="M12 9v3.75m9-.75a9 9 0 11-18 0 9 9 0 0118 0zm-9 3.75h.008v.008H12v-.008z" />
+                                    </svg>
+                                    <span>{error}</span>
+                                </div>
+                                <button
+                                    onClick={() => selectedId && fetchDatasetDetails(selectedId)}
+                                    className="underline font-semibold hover:text-black dark:hover:text-white cursor-pointer ml-3"
+                                >
+                                    Retry
+                                </button>
+                            </div>
+                        )}
+
+                        {/* Unauthenticated Guest Banner */}
+                        {!isAuthenticated && (
+                            <div className="rounded-2xl border border-blue-200 dark:border-blue-900/50 bg-blue-50/70 dark:bg-blue-950/20 p-4 flex items-center justify-between">
+                                <div className="flex items-center gap-3">
+                                    <span className="flex h-2 w-2 rounded-full bg-blue-500 animate-ping" />
+                                    <p className="text-xs text-neutral-700 dark:text-blue-200 font-medium">
+                                        You are exploring in demo mode. Sign in to upload custom datasets and persist models.
+                                    </p>
+                                </div>
+                                <button
+                                    onClick={() => handleNavigateToAuth("/login")}
+                                    className="rounded-xl bg-blue-600 px-3.5 py-1.5 text-xs font-semibold text-white hover:bg-blue-500 shadow-sm cursor-pointer"
+                                >
+                                    Sign In
+                                </button>
+                            </div>
+                        )}
+
+                        {/* ------------------------------------------------------------- */}
+                        {/* TAB 1: WORKSPACE OVERVIEW (Kaggle x Sightloom x Antigravity)  */}
+                        {/* ------------------------------------------------------------- */}
+                        {activeTab === "overview" && (
+                            <WorkspaceOverview
+                                userName={user?.name}
+                                datasets={datasets}
+                                predictionJobs={predictionJobs}
+                                activitySummary={activitySummary}
+                                onOpenUpload={handleOpenUpload}
+                                onOpenDataset={handleOpenDataset}
+                                onExploreData={handleExploreDataAction}
+                                onNavigateAskSightloom={() => setActiveTab("ask-sightloom")}
+                                onNavigatePredictions={() => setActiveTab("predictions")}
+                                onViewAllDatasets={() => setActiveTab("my-datasets")}
+                                onViewAllActivity={() => setActiveTab("activity")}
+                            />
+                        )}
+
+                        {/* ------------------------------------------------------------- */}
+                        {/* TAB 2: MY DATASETS VIEW                                       */}
+                        {/* ------------------------------------------------------------- */}
+                        {(activeTab === "my-datasets" || activeTab === "datasets") && (
+                            <MyDatasetsView
+                                datasets={datasets}
+                                onOpenUpload={handleOpenUpload}
+                                onOpenDataset={handleOpenDataset}
+                                onExploreDataset={handleOpenDataset}
+                                onAskSightloom={() => setActiveTab("ask-sightloom")}
+                                onPredictDataset={() => setActiveTab("predictions")}
+                            />
+                        )}
+
+                        {/* ------------------------------------------------------------- */}
+                        {/* TAB 3: EXPLORATIONS (Dataset Analytical Workspace)           */}
+                        {/* ------------------------------------------------------------- */}
+                        {(activeTab === "explorations" || activeTab === "explorer") && (
+                            <ExplorationsWorkspace
+                                datasets={datasets}
+                                selectedId={selectedId}
+                                onSelectDataset={handleSelectDataset}
+                                profile={profile}
+                                advancedEda={advancedEda}
+                                insightsData={insightsData}
+                                loading={loadingStats}
+                                onRefresh={(refresh = true) => selectedId && fetchDatasetDetails(selectedId, refresh)}
+                                onOpenUpload={handleOpenUpload}
+                                onAskFollowUp={(q) => {
+                                    setPendingAskQuestion(q || "");
+                                    handleTabChange("ask-sightloom");
+                                }}
+                            />
+                        )}
+
+                        {/* ------------------------------------------------------------- */}
+                        {/* TAB 4: PREDICTIVE STUDIO                                      */}
+                        {/* ------------------------------------------------------------- */}
+                        {activeTab === "predictions" && (
+                            <PredictiveWorkspace
+                                datasetId={selectedId || (datasets.length > 0 ? String(datasets[0].id) : "")}
+                                datasetName={activeDataset?.original_filename || activeDataset?.name || (datasets[0]?.original_filename || datasets[0]?.name)}
+                                profile={profile}
+                            />
+                        )}
+
+                        {/* ------------------------------------------------------------- */}
+                        {/* TAB 5: RECENT ACTIVITY                                        */}
+                        {/* ------------------------------------------------------------- */}
+                        {activeTab === "activity" && (
+                            <RecentActivityView
+                                datasets={datasets}
+                                predictionJobs={predictionJobs}
+                                onOpenDataset={handleOpenDataset}
+                            />
+                        )}
+
+                        {/* ------------------------------------------------------------- */}
+                        {/* TAB 6: SETTINGS                                               */}
+                        {/* ------------------------------------------------------------- */}
+                        {activeTab === "settings" && (
+                            <WorkspaceSettingsView
+                                user={user}
+                                datasets={datasets}
+                                onDisconnect={handleDisconnect}
+                            />
+                        )}
+                    </div>
+                    )}
+                </main>
+            </div>
+
+            {/* Upload Modal */}
+            <Modal
+                isOpen={uploadModalOpen}
+                onClose={() => setUploadModalOpen(false)}
+                title="Upload Dataset"
+                description="Upload a tabular CSV, XLSX, or XLS file (up to 25 MB). Datasets are parsed non-destructively."
+                maxWidth="max-w-xl"
+            >
+                <DatasetUpload onUploaded={handleUploadSuccess} />
+            </Modal>
+        </div>
+    );
+}

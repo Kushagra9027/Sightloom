@@ -1,0 +1,786 @@
+import json
+import logging
+import re
+from typing import Any, Dict, List, Optional
+from sqlalchemy.orm import Session
+
+from app.analytics.assistant.assistant_utils import disarm_prompt_injections
+from app.analytics.assistant.intent_classifier import classify_user_intent
+from app.schemas.chat import (
+    AggregationFunction,
+    AnalyticalOperation,
+    FilterOperator,
+    QueryFilter,
+    StructuredQueryPlan,
+    UserIntent,
+)
+from app.services.ai.provider_router import get_provider_router, sanitize_provider_message
+
+logger = logging.getLogger(__name__)
+
+PLANNER_SYSTEM_PROMPT = """You are the Sightloom Analytics Query Planner.
+Your role is to translate a user's natural language business or statistical question into a deterministic, structured analytical query plan.
+
+CRITICAL OPERATIONAL RULES:
+1. NEVER generate executable code (no Python, no SQL, no eval, no script).
+2. Choose strictly ONE operation from the allowlisted operations:
+   - Basic stats: count, sum, mean, median, min, max, std, var
+   - Data quality: missing_count, missing_percentage, duplicate_count, unique_count, distinct_summary
+   - Categorical: value_counts, top_n_categories, category_proportions, group_by_aggregation
+   - Numerical: correlation, quantiles, distribution_summary, outlier_summary
+   - Observations & thresholds: top_n_observations, bottom_n_observations, threshold_count, filter_observations
+   - Time series: time_aggregation, trend_summary, period_over_period
+   - Comparisons: compare_groups, compare_categories, compare_metrics, highest_lowest_groups
+   - Fallbacks: clarification_needed, unsupported
+3. Column names MUST come strictly from the provided dataset schema. NEVER fabricate columns, and NEVER reuse columns from previous unrelated conversations.
+4. If the question is conversational (greetings, 'who are you', general chat, help requests) or unsupported (predictive forecasting, machine learning, what-if simulations, regression modeling, PDF/PowerPoint exports), return operation="clarification_needed" with a concise, helpful clarification_message explaining the platform boundaries without injecting dataset columns.
+5. If the user asks for dataset recommendations, an overview, key insights, or summary of the data, select the most informative analytical breakdown (e.g. highest_lowest_groups or group_by_aggregation with the primary numeric column and primary categorical dimension) so that concrete data and visualizations can be produced along with recommendations.
+6. If the user asks about an unknown column or concept not in the schema, return operation="clarification_needed" asking which column they meant.
+7. For group-by operations, limit grouping dimensions to at most 2 columns.
+8. For time-series queries, specify time_column and time_granularity ("day", "week", "month", "quarter", "year").
+9. CORRELATION RULES:
+   - When the user asks for correlation between specific columns (e.g., 'correlation between A and B'), set target_column='A' and comparison_columns=['B']. Calculate requested correlations using EXACTLY the specified columns.
+   - For default or discovery correlation queries (e.g. 'What correlates with X?' or 'Show correlation rankings'), comparison_columns MUST contain ONLY eligible analytical features, strictly EXCLUDING identifier columns (IDs, keys, codes, record numbers).
+   - If the user explicitly asks to correlate an identifier column (e.g. 'Is patient_id correlated with recovery?'), permit it with target_column and comparison_columns set to those exact columns.
+10. OBSERVATION RANKING & THRESHOLD RULES:
+   - When the user asks for top/highest/peak or bottom/lowest individual observations/records/values of a numeric column (e.g. 'highest observations in X', 'top 5 values of X', 'what are the highest observations and peak drivers in X'), use operation='top_n_observations' (or 'bottom_n_observations') with target_column='X'. Do NOT substitute an unrelated categorical grouping column.
+   - When the user asks to count records meeting a numerical threshold (e.g. 'how many records have X > 50', 'records where X exceeds 10'), use operation='threshold_count' with appropriate filter.
+11. RETURN ONLY A STRICT JSON OBJECT matching the StructuredQueryPlan schema:
+{
+  "operation": "...",
+  "target_column": "exact_column_or_null",
+  "group_by": ["dimension_column"] or null,
+  "filters": [
+    {"column": "col_name", "operator": "==" | "!=" | ">" | ">=" | "<" | "<=" | "in" | "contains", "value": "val"}
+  ] or null,
+  "aggregation": "sum" | "mean" | "median" | "min" | "max" | "count" | "std" or null,
+  "sort_order": "asc" | "desc",
+  "limit": 10,
+  "time_column": "date_col_or_null",
+  "time_granularity": "month" or null,
+  "comparison_columns": ["col1", "col2"] or null,
+  "confidence": 0.95,
+  "clarification_message": "..." or null
+}
+"""
+
+
+def extract_json_from_text(text: str) -> Optional[Dict[str, Any]]:
+    """Robustly extracts JSON object from LLM response text."""
+    if not text or not isinstance(text, str):
+        return None
+
+    cleaned = text.strip()
+
+    # Direct parse
+    try:
+        data = json.loads(cleaned)
+        if isinstance(data, dict):
+            return data
+    except Exception:
+        pass
+
+    # Extract markdown ```json ... ``` blocks
+    match = re.search(r"```(?:json)?\s*(\{.*?\})\s*```", cleaned, re.DOTALL)
+    if match:
+        try:
+            data = json.loads(match.group(1))
+            if isinstance(data, dict):
+                return data
+        except Exception:
+            pass
+
+    # Find first '{' and matching last '}'
+    first_brace = cleaned.find("{")
+    last_brace = cleaned.rfind("}")
+    if first_brace != -1 and last_brace > first_brace:
+        try:
+            data = json.loads(cleaned[first_brace : last_brace + 1])
+            if isinstance(data, dict):
+                return data
+        except Exception:
+            pass
+
+    return None
+
+
+def find_matching_column(candidate_cols: List[str], text: str) -> Optional[str]:
+    """
+    Finds best matching column name in text using length-descending order
+    and word-boundary checks to prevent substring false-positives (e.g. 'sales' matching 'total_sales').
+    """
+    for col in sorted(candidate_cols, key=len, reverse=True):
+        col_l = col.lower()
+        if re.search(rf"\b{re.escape(col_l)}\b", text):
+            return col
+        if len(col_l) > 2 and col_l in text:
+            return col
+    return None
+
+
+def _extract_recent_context_columns(
+    recent_messages: Optional[List[Dict[str, str]]],
+    candidate_cols: List[str],
+) -> List[str]:
+    """Resolves column names recently discussed in sanitized conversation turns."""
+    if not recent_messages or not candidate_cols:
+        return []
+    found: List[str] = []
+    for msg in reversed(recent_messages[-4:]):
+        text = disarm_prompt_injections(str((msg or {}).get("content") or "")).lower()
+        for col in sorted(candidate_cols, key=len, reverse=True):
+            col_l = str(col).lower()
+            if re.search(rf"\b{re.escape(col_l)}\b", text) or (len(col_l) > 3 and col_l in text):
+                if col not in found:
+                    found.append(col)
+    return found
+
+
+def generate_heuristic_plan(
+    question: str,
+    schema_info: Dict[str, Any],
+    recent_messages: Optional[List[Dict[str, str]]] = None,
+) -> StructuredQueryPlan:
+    """
+    Deterministic rule-based fallback planner when AI providers are unavailable or offline.
+    Uses universal semantic type awareness, identifier exclusions, and schema analysis.
+    """
+    cleaned = disarm_prompt_injections(question)
+    q_lower = cleaned.lower()
+
+    # 0. Deterministic Intent Classification Priority
+    intent, immediate_msg = classify_user_intent(cleaned, schema_info)
+    if intent != UserIntent.ANALYTICAL_QUERY:
+        return StructuredQueryPlan(
+            operation=AnalyticalOperation.CLARIFICATION_NEEDED,
+            intent=intent,
+            clarification_message=immediate_msg,
+            confidence=1.0
+        )
+
+    raw_cols = schema_info.get("columns", [])
+    cols = [c["name"] if isinstance(c, dict) else str(c) for c in raw_cols]
+
+    # Universal semantic resolution
+    id_cols = [
+        c["name"] if isinstance(c, dict) else str(c)
+        for c in raw_cols
+        if isinstance(c, dict) and (c.get("is_identifier") or c.get("semantic_type") == "identifier")
+    ]
+    if "identifier_columns" in schema_info:
+        id_cols = list(set(id_cols + [str(c) for c in schema_info["identifier_columns"]]))
+
+    eligible_metrics = [
+        c["name"] if isinstance(c, dict) else str(c)
+        for c in raw_cols
+        if isinstance(c, dict) and c.get("is_eligible_metric")
+    ]
+    if not eligible_metrics and "eligible_metrics" in schema_info:
+        eligible_metrics = [str(c) for c in schema_info["eligible_metrics"]]
+
+    num_cols = [
+        c["name"] if isinstance(c, dict) else str(c)
+        for c in raw_cols
+        if (c.get("semantic_type") in ("numeric", "binary") if isinstance(c, dict) else False)
+    ]
+    if not num_cols and "numerical_columns" in schema_info:
+        num_cols = [str(c) for c in schema_info["numerical_columns"]]
+
+    if not eligible_metrics:
+        eligible_metrics = [c for c in num_cols if c not in id_cols and not c.lower().endswith("id") and not c.lower() == "id"]
+
+    cat_cols = [
+        c["name"] if isinstance(c, dict) else str(c)
+        for c in raw_cols
+        if (c.get("semantic_type") in ("categorical", "text") if isinstance(c, dict) else False)
+    ]
+    if not cat_cols and "categorical_columns" in schema_info:
+        cat_cols = [str(c) for c in schema_info["categorical_columns"] if str(c) not in id_cols]
+
+    date_cols = [
+        c["name"] if isinstance(c, dict) else str(c)
+        for c in raw_cols
+        if (c.get("semantic_type") in ("datetime", "temporal") if isinstance(c, dict) else False)
+    ]
+    if not date_cols and "datetime_columns" in schema_info:
+        date_cols = [str(c) for c in schema_info["datetime_columns"]]
+
+    default_num = eligible_metrics[0] if eligible_metrics else (num_cols[0] if num_cols else None)
+    recent_cols = _extract_recent_context_columns(recent_messages, [c for c in cols if c not in id_cols])
+    ctx_num = next((c for c in recent_cols if c in num_cols), None)
+    ctx_cat = next((c for c in recent_cols if c in cat_cols), None)
+
+    # 1. Recommendations / Overview / Summary requests
+    if re.search(r"\b(recommend|recommendation|recommendations|suggest|suggestions|overview|summarize|summary|explore|insights)\b", q_lower):
+        if default_num and cat_cols:
+            return StructuredQueryPlan(
+                operation=AnalyticalOperation.HIGHEST_LOWEST_GROUPS,
+                target_column=default_num,
+                group_by=[cat_cols[0]],
+                aggregation=AggregationFunction.SUM,
+                sort_order="desc",
+                limit=10,
+                confidence=0.85
+            )
+        elif cat_cols:
+            return StructuredQueryPlan(
+                operation=AnalyticalOperation.TOP_N_CATEGORIES,
+                target_column=cat_cols[0],
+                limit=10,
+                confidence=0.85
+            )
+        elif default_num:
+            return StructuredQueryPlan(
+                operation=AnalyticalOperation.DISTRIBUTION_SUMMARY,
+                target_column=default_num,
+                confidence=0.85
+            )
+        else:
+            return StructuredQueryPlan(
+                operation=AnalyticalOperation.COUNT,
+                confidence=0.85
+            )
+
+    # Missing / quality checks
+    if re.search(r"\b(missing|null|n\/a|blank|empty)\b", q_lower):
+        target = find_matching_column(cols, q_lower)
+        return StructuredQueryPlan(
+            operation=AnalyticalOperation.MISSING_COUNT,
+            target_column=target,
+            confidence=0.8
+        )
+
+    # Duplicate check
+    if re.search(r"\b(duplicate|duplicates|duplicated)\b", q_lower):
+        return StructuredQueryPlan(
+            operation=AnalyticalOperation.DUPLICATE_COUNT,
+            confidence=0.8
+        )
+
+    # Correlation check (Universal Schema-Agnostic Resolution)
+    if re.search(r"\b(correlat\w*|relationship|association)\b", q_lower):
+        # 1. Match explicitly mentioned columns from the question in order of appearance
+        found_matches = []
+        for col in sorted(cols, key=len, reverse=True):
+            col_l = col.lower()
+            m = re.search(rf"\b{re.escape(col_l)}\b", q_lower)
+            if m:
+                found_matches.append((m.start(), col))
+            elif len(col_l) > 3 and col_l in q_lower:
+                found_matches.append((q_lower.find(col_l), col))
+
+        # Sort by appearance position in user's question
+        found_matches.sort(key=lambda x: x[0])
+        mentioned_cols = []
+        for _, col in found_matches:
+            if col not in mentioned_cols:
+                mentioned_cols.append(col)
+
+        # Case A: User explicitly specified two or more columns (e.g. "correlation between salary and bonus")
+        if len(mentioned_cols) >= 2:
+            primary = mentioned_cols[0]
+            comp = [mentioned_cols[1]]
+            if len(mentioned_cols) > 2:
+                comp = mentioned_cols[1:]
+            return StructuredQueryPlan(
+                operation=AnalyticalOperation.CORRELATION,
+                target_column=primary,
+                comparison_columns=comp,
+                confidence=0.9
+            )
+
+        # Case B: User specified one column (e.g. "what correlates with revenue?")
+        elif len(mentioned_cols) == 1:
+            primary = mentioned_cols[0]
+            # Exclude identifiers from default correlation discovery!
+            comp = [c for c in eligible_metrics if c != primary]
+            return StructuredQueryPlan(
+                operation=AnalyticalOperation.CORRELATION,
+                target_column=primary,
+                comparison_columns=comp if comp else None,
+                confidence=0.85
+            )
+
+        # Case C: General discovery correlation across dataset
+        else:
+            primary = default_num
+            comp = [c for c in eligible_metrics if c != primary]
+            return StructuredQueryPlan(
+                operation=AnalyticalOperation.CORRELATION,
+                target_column=primary,
+                comparison_columns=comp if comp else None,
+                confidence=0.85
+            )
+
+    # Ambiguous comparison ("Compare these" / "Compare metrics")
+    if re.search(r"\bcompare\b", q_lower):
+        explicit_mentioned = [c for c in cols if c not in id_cols and (re.search(rf"\b{re.escape(c.lower())}\b", q_lower) or (len(c) > 3 and c.lower() in q_lower))]
+        if len(explicit_mentioned) >= 2 and all(c in num_cols for c in explicit_mentioned[:2]):
+            return StructuredQueryPlan(
+                operation=AnalyticalOperation.COMPARE_METRICS,
+                target_column=explicit_mentioned[0],
+                comparison_columns=explicit_mentioned[1:4],
+                confidence=0.85,
+            )
+        exp_num = find_matching_column(num_cols, q_lower) or ctx_num
+        exp_cat = find_matching_column(cat_cols, q_lower) or ctx_cat
+        if exp_num and exp_cat:
+            return StructuredQueryPlan(
+                operation=AnalyticalOperation.COMPARE_GROUPS,
+                target_column=exp_num,
+                group_by=[exp_cat],
+                aggregation=AggregationFunction.MEAN,
+                confidence=0.85,
+            )
+        if len(recent_cols) >= 2 and all(c in num_cols for c in recent_cols[:2]):
+            return StructuredQueryPlan(
+                operation=AnalyticalOperation.COMPARE_METRICS,
+                target_column=recent_cols[0],
+                comparison_columns=recent_cols[1:4],
+                confidence=0.85,
+            )
+        opts_m = ", ".join(eligible_metrics[:4]) or ", ".join(num_cols[:4]) or "none"
+        opts_c = ", ".join(cat_cols[:4]) or "none"
+        return StructuredQueryPlan(
+            operation=AnalyticalOperation.CLARIFICATION_NEEDED,
+            intent=UserIntent.CLARIFICATION,
+            clarification_message=(
+                f"Which columns or groups would you like to compare? "
+                f"Available metrics: {opts_m}; categories: {opts_c}."
+            ),
+            confidence=0.9,
+        )
+
+    # Trend / Time-series ambiguity check ("Find the trend")
+    if re.search(r"\b(trend|trends|over time|monthly|daily|quarterly|yearly)\b", q_lower):
+        if not date_cols:
+            return StructuredQueryPlan(
+                operation=AnalyticalOperation.CLARIFICATION_NEEDED,
+                intent=UserIntent.CLARIFICATION,
+                clarification_message=(
+                    "Trend analysis over time requires a date or time column, but none was detected in this dataset. "
+                    f"Available columns: {', '.join([c for c in cols if c not in id_cols][:5])}."
+                ),
+                confidence=0.9,
+            )
+        t_col = find_matching_column(date_cols, q_lower) or date_cols[0]
+        m_col = find_matching_column(num_cols, q_lower) or ctx_num
+        if not m_col:
+            if len(eligible_metrics) == 1:
+                m_col = eligible_metrics[0]
+            elif len(eligible_metrics) > 1:
+                return StructuredQueryPlan(
+                    operation=AnalyticalOperation.CLARIFICATION_NEEDED,
+                    intent=UserIntent.CLARIFICATION,
+                    clarification_message=(
+                        f"Which metric should I track over '{t_col}'? "
+                        f"Candidate metrics: {', '.join(eligible_metrics[:5])}."
+                    ),
+                    confidence=0.9,
+                )
+        if m_col:
+            return StructuredQueryPlan(
+                operation=AnalyticalOperation.TIME_AGGREGATION,
+                target_column=m_col,
+                time_column=t_col,
+                aggregation=AggregationFunction.SUM,
+                confidence=0.88,
+            )
+
+    # Ambiguous "Analyze performance" without named metric
+    if re.search(r"\bperformance\b", q_lower):
+        perf_col = find_matching_column(num_cols, q_lower) or ctx_num
+        if not perf_col:
+            perf_col = next(
+                (c for c in eligible_metrics if any(k in c.lower() for k in ("perf", "score", "rating", "efficiency"))),
+                None,
+            )
+        if perf_col:
+            g_col = find_matching_column(cat_cols, q_lower) or ctx_cat
+            if g_col:
+                return StructuredQueryPlan(
+                    operation=AnalyticalOperation.GROUP_BY_AGGREGATION,
+                    target_column=perf_col,
+                    group_by=[g_col],
+                    aggregation=AggregationFunction.MEAN,
+                    confidence=0.85,
+                )
+            return StructuredQueryPlan(
+                operation=AnalyticalOperation.DISTRIBUTION_SUMMARY,
+                target_column=perf_col,
+                confidence=0.82,
+            )
+        return StructuredQueryPlan(
+            operation=AnalyticalOperation.CLARIFICATION_NEEDED,
+            intent=UserIntent.CLARIFICATION,
+            clarification_message=(
+                "Could you clarify which metric represents performance in this dataset? "
+                f"Available numeric columns: {', '.join(eligible_metrics[:5]) or 'none'}."
+            ),
+            confidence=0.9,
+        )
+
+    # Outliers / anomalies
+    if re.search(r"\b(outlier|outliers|anomal|anomaly|anomalies|unusual|extreme)\b", q_lower):
+        explicit_out = find_matching_column(num_cols, q_lower) or ctx_num
+        if not explicit_out and len(eligible_metrics) > 1:
+            return StructuredQueryPlan(
+                operation=AnalyticalOperation.CLARIFICATION_NEEDED,
+                intent=UserIntent.CLARIFICATION,
+                clarification_message=(
+                    "Which numeric column should I inspect for outliers and anomalies? "
+                    f"Available metrics: {', '.join(eligible_metrics[:5])}."
+                ),
+                confidence=0.9,
+            )
+        target = explicit_out or default_num
+        return StructuredQueryPlan(
+            operation=AnalyticalOperation.OUTLIER_SUMMARY,
+            target_column=target,
+            confidence=0.8
+        )
+
+    # Numerical Filtering and Threshold Counts (e.g. "how many records have alcohol > 12", "records with revenue >= 5000")
+    thresh_match = re.search(
+        r"\b(?:how many|count|number of)\b.*?\b(?:where|with|have|having|whereby)?\s*([a-zA-Z0-9_\.\-]+)\s*(>=|<=|>|<|==|!=|greater than or equal to|less than or equal to|greater than|more than|exceeds?|less than|fewer than|above|below|over|under|equals?)\s*([0-9]+(?:\.[0-9]+)?)",
+        q_lower
+    )
+    if not thresh_match:
+        thresh_match = re.search(
+            r"\b([a-zA-Z0-9_\.\-]+)\s*(>=|<=|>|<|==|!=)\s*([0-9]+(?:\.[0-9]+)?)\b",
+            q_lower
+        )
+    if thresh_match:
+        cand_col = thresh_match.group(1).strip()
+        raw_op = thresh_match.group(2).strip()
+        raw_val = float(thresh_match.group(3).strip())
+        matched_col = None
+        for col in cols:
+            col_l = col.lower()
+            if col_l == cand_col.lower() or cand_col.lower() in col_l or col_l in cand_col.lower():
+                matched_col = col
+                break
+        if matched_col and matched_col in num_cols:
+            op_map = {
+                ">": FilterOperator.GT,
+                "greater than": FilterOperator.GT,
+                "more than": FilterOperator.GT,
+                "exceeds": FilterOperator.GT,
+                "exceed": FilterOperator.GT,
+                "above": FilterOperator.GT,
+                "over": FilterOperator.GT,
+                ">=": FilterOperator.GTE,
+                "greater than or equal to": FilterOperator.GTE,
+                "<": FilterOperator.LT,
+                "less than": FilterOperator.LT,
+                "fewer than": FilterOperator.LT,
+                "below": FilterOperator.LT,
+                "under": FilterOperator.LT,
+                "<=": FilterOperator.LTE,
+                "less than or equal to": FilterOperator.LTE,
+                "==": FilterOperator.EQ,
+                "equals": FilterOperator.EQ,
+                "equal": FilterOperator.EQ,
+                "!=": FilterOperator.NEQ
+            }
+            filt_op = op_map.get(raw_op, FilterOperator.GT)
+            return StructuredQueryPlan(
+                operation=AnalyticalOperation.THRESHOLD_COUNT,
+                target_column=matched_col,
+                filters=[QueryFilter(column=matched_col, operator=filt_op, value=raw_val)],
+                confidence=0.9
+            )
+
+    # Row / Record Count (checked before Sum so "Total count of records" maps to count)
+    if re.search(r"\b(how many rows|record count|row count|number of rows|count of records|total rows|total records)\b", q_lower) or (
+        re.search(r"\bcount\b", q_lower) and not re.search(r"\b(sum|revenue|sales|profit|price|amount|cost)\b", q_lower)
+    ):
+        return StructuredQueryPlan(
+            operation=AnalyticalOperation.COUNT,
+            confidence=0.85
+        )
+
+    # Median
+    if re.search(r"\b(median|50th percentile)\b", q_lower):
+        target = find_matching_column(num_cols, q_lower) or default_num
+        return StructuredQueryPlan(
+            operation=AnalyticalOperation.MEDIAN,
+            target_column=target,
+            confidence=0.85
+        )
+
+    # Min / Minimum (standalone scalar)
+    if re.search(r"\b(min|minimum|lowest value|min value)\b", q_lower) and not re.search(r"\b(group|by|category|product|region|observations?|records?|rows?)\b", q_lower):
+        target = find_matching_column(num_cols, q_lower) or default_num
+        if target:
+            return StructuredQueryPlan(
+                operation=AnalyticalOperation.MIN,
+                target_column=target,
+                confidence=0.85
+            )
+
+    # Max / Maximum (standalone scalar)
+    if re.search(r"\b(max|maximum|highest value|max value)\b", q_lower) and not re.search(r"\b(group|by|category|product|region|performed|best|observations?|records?|rows?)\b", q_lower):
+        explicit_max = find_matching_column(num_cols, q_lower) or ctx_num
+        if not explicit_max and len(eligible_metrics) > 1:
+            return StructuredQueryPlan(
+                operation=AnalyticalOperation.CLARIFICATION_NEEDED,
+                intent=UserIntent.CLARIFICATION,
+                clarification_message=(
+                    "Multiple numeric metrics are available. Which column should I find the highest value for? "
+                    f"Options: {', '.join(eligible_metrics[:5])}."
+                ),
+                confidence=0.9,
+            )
+        target = explicit_max or default_num
+        if target:
+            return StructuredQueryPlan(
+                operation=AnalyticalOperation.MAX,
+                target_column=target,
+                confidence=0.85
+            )
+
+    # Average / Mean
+    if re.search(r"\b(average|mean|avg)\b", q_lower):
+        target = find_matching_column(num_cols, q_lower) or default_num
+
+        # Check for grouping
+        group_col = find_matching_column(cat_cols, q_lower)
+        group = [group_col] if group_col else None
+
+        if group:
+            return StructuredQueryPlan(
+                operation=AnalyticalOperation.GROUP_BY_AGGREGATION,
+                target_column=target,
+                group_by=group,
+                aggregation=AggregationFunction.MEAN,
+                confidence=0.8
+            )
+        return StructuredQueryPlan(
+            operation=AnalyticalOperation.MEAN,
+            target_column=target,
+            confidence=0.85
+        )
+
+    # Total / Sum
+    if re.search(r"\b(total|sum|aggregate)\b", q_lower):
+        target = find_matching_column(num_cols, q_lower) or default_num
+
+        # Check for grouping
+        group_col = find_matching_column(cat_cols, q_lower)
+        group = [group_col] if group_col else None
+
+        if group:
+            return StructuredQueryPlan(
+                operation=AnalyticalOperation.GROUP_BY_AGGREGATION,
+                target_column=target,
+                group_by=group,
+                aggregation=AggregationFunction.SUM,
+                confidence=0.85
+            )
+        return StructuredQueryPlan(
+            operation=AnalyticalOperation.SUM,
+            target_column=target,
+            confidence=0.85
+        )
+
+    # Top-N / Bottom-N Queries (Observations vs Group Aggregations)
+    is_top_query = bool(re.search(r"\b(top|highest|peak|most|leading|best)\b", q_lower))
+    is_bottom_query = bool(re.search(r"\b(bottom|lowest|least|worst)\b", q_lower))
+
+    if is_top_query or is_bottom_query:
+        limit_match = re.search(r"\b(?:top|bottom|highest|lowest)\s*(\d+)\b", q_lower)
+        if not limit_match:
+            limit_match = re.search(r"\b(\d+)\s*(?:highest|lowest|top|bottom)\b", q_lower)
+        limit_val = int(limit_match.group(1)) if limit_match else 10
+        if limit_val > 50:
+            limit_val = 50
+        elif limit_val < 1:
+            limit_val = 10
+
+        num_target = find_matching_column(num_cols, q_lower) or ctx_num
+        cat_target = find_matching_column(cat_cols, q_lower) or ctx_cat
+
+        if not num_target and not cat_target and len(eligible_metrics) > 1:
+            return StructuredQueryPlan(
+                operation=AnalyticalOperation.CLARIFICATION_NEEDED,
+                intent=UserIntent.CLARIFICATION,
+                clarification_message=(
+                    "Which metric or category would you like to rank? "
+                    f"Metrics: {', '.join(eligible_metrics[:4])}; categories: {', '.join(cat_cols[:4]) or 'none'}."
+                ),
+                confidence=0.9,
+            )
+        num_target = num_target or default_num
+
+        is_explicit_obs = bool(re.search(r"\b(observations?|values?|records?|rows?|drivers?|cases?|instances?)\b", q_lower))
+
+        # Branch 1: Explicit Group Aggregation (e.g. "which category performed best", "highest revenue category", "top categories by sales")
+        if cat_target and not is_explicit_obs:
+            if num_target:
+                return StructuredQueryPlan(
+                    operation=AnalyticalOperation.HIGHEST_LOWEST_GROUPS,
+                    target_column=num_target,
+                    group_by=[cat_target],
+                    aggregation=AggregationFunction.SUM,
+                    sort_order="asc" if is_bottom_query else "desc",
+                    limit=limit_val,
+                    confidence=0.9
+                )
+            else:
+                return StructuredQueryPlan(
+                    operation=AnalyticalOperation.TOP_N_CATEGORIES,
+                    target_column=cat_target,
+                    limit=limit_val,
+                    confidence=0.85
+                )
+
+        # Branch 2: Observation-Level Ranking (e.g. "highest observations in fixed_acidity", "top 5 values of alcohol", "lowest observations in chlorides")
+        if num_target:
+            return StructuredQueryPlan(
+                operation=AnalyticalOperation.BOTTOM_N_OBSERVATIONS if is_bottom_query else AnalyticalOperation.TOP_N_OBSERVATIONS,
+                target_column=num_target,
+                sort_order="asc" if is_bottom_query else "desc",
+                limit=limit_val,
+                confidence=0.9
+            )
+
+        # Branch 3: Categorical Top-N (e.g. "top 5 categories in status")
+        if cat_target:
+            return StructuredQueryPlan(
+                operation=AnalyticalOperation.TOP_N_CATEGORIES,
+                target_column=cat_target,
+                limit=limit_val,
+                confidence=0.8
+            )
+
+    # General row count fallback
+    if re.search(r"\b(rows?|records?|how many)\b", q_lower):
+        return StructuredQueryPlan(
+            operation=AnalyticalOperation.COUNT,
+            confidence=0.8
+        )
+
+    # If unanswerable directly
+    return StructuredQueryPlan(
+        operation=AnalyticalOperation.CLARIFICATION_NEEDED,
+        clarification_message=(
+            "Could you please clarify your question? "
+            "You can ask me to calculate summary metrics, analyze distributions, inspect outliers, or explore correlations across your dataset."
+        ),
+        confidence=0.5
+    )
+
+
+def plan_user_query(
+    question: str,
+    schema_info: Dict[str, Any],
+    recent_messages: Optional[List[Dict[str, str]]] = None,
+    db: Optional[Session] = None
+) -> StructuredQueryPlan:
+    """
+    Translates user's question into a StructuredQueryPlan.
+    Step 0: Intent classification priority (<0.1ms).
+    Non-analytical intents (greetings, platform help, general conversation, unsupported, clarification)
+    return immediately with confidence=1.0 without calling the LLM planner.
+    Step 1: Evaluates deterministic analytical heuristic planner (<1ms).
+    Step 2: Dispatches to multi-provider AI planner for nuanced queries.
+    """
+    cleaned_question = disarm_prompt_injections(question)
+
+    # 0. Intent Classification Priority Stage (<0.1ms)
+    intent, immediate_response = classify_user_intent(cleaned_question, schema_info)
+    if intent != UserIntent.ANALYTICAL_QUERY:
+        logger.info(f"Intent classified deterministically as {intent.value} (<0.1ms). Skipping analytical query planning.")
+        return StructuredQueryPlan(
+            operation=AnalyticalOperation.CLARIFICATION_NEEDED,
+            intent=intent,
+            clarification_message=immediate_response,
+            confidence=1.0
+        )
+
+    # 1. Fast-path deterministic evaluation (<1ms)
+    fast_plan = generate_heuristic_plan(cleaned_question, schema_info, recent_messages=recent_messages)
+    if fast_plan.intent is None:
+        fast_plan.intent = UserIntent.ANALYTICAL_QUERY
+
+    if fast_plan.confidence >= 0.8:
+        logger.info(
+            f"Fast-path heuristic query plan executed in <1ms: {fast_plan.operation} "
+            f"(target={fast_plan.target_column}, group={fast_plan.group_by})"
+        )
+        return fast_plan
+
+    # 2. Multi-provider AI planner (strictly for analytical queries)
+    router = get_provider_router()
+    safe_history = [
+        {"role": str(m.get("role", "user")), "content": disarm_prompt_injections(str(m.get("content", "")))}
+        for m in (recent_messages or [])[-4:]
+        if isinstance(m, dict)
+    ]
+
+    prompt_payload = {
+        "user_question": cleaned_question,
+        "dataset_schema": schema_info,
+        "recent_conversation_context": safe_history,
+    }
+
+    user_prompt = (
+        f"Translate the following user question into a StructuredQueryPlan JSON object.\n"
+        f"Context and schema:\n"
+        f"```json\n{json.dumps(prompt_payload, indent=2)}\n```\n\n"
+        f"Return ONLY valid JSON matching the StructuredQueryPlan schema."
+    )
+
+    id_cols = {
+        c["name"] if isinstance(c, dict) else str(c)
+        for c in (schema_info.get("columns") or [])
+        if isinstance(c, dict) and (c.get("is_identifier") or c.get("semantic_type") == "identifier")
+    }
+
+    try:
+        response = router.generate_chat_completion(
+            system_prompt=PLANNER_SYSTEM_PROMPT,
+            user_prompt=user_prompt,
+            json_mode=True,
+            db=db
+        )
+
+        if response.status == "success" and response.text_content:
+            data = extract_json_from_text(response.text_content)
+            if data:
+                try:
+                    plan = StructuredQueryPlan.model_validate(data)
+                    if plan.intent is None:
+                        plan.intent = UserIntent.ANALYTICAL_QUERY
+                    # Prevent AI from mistaking an identifier column for an analytical metric unless explicitly named
+                    if (
+                        plan.target_column in id_cols
+                        and plan.target_column.lower() not in cleaned_question.lower()
+                        and plan.operation not in (AnalyticalOperation.UNIQUE_COUNT, AnalyticalOperation.DISTINCT_SUMMARY, AnalyticalOperation.CLARIFICATION_NEEDED)
+                    ):
+                        eligible = schema_info.get("eligible_metrics") or []
+                        if len(eligible) == 1:
+                            plan.target_column = eligible[0]
+                        else:
+                            return StructuredQueryPlan(
+                                operation=AnalyticalOperation.CLARIFICATION_NEEDED,
+                                intent=UserIntent.CLARIFICATION,
+                                clarification_message=(
+                                    f"'{plan.target_column}' looks like an identifier rather than a measure. "
+                                    f"Did you want to analyze one of: {', '.join(eligible[:4]) or 'count'}?"
+                                ),
+                                confidence=0.85,
+                            )
+                    return plan
+                except Exception as parse_err:
+                    logger.warning(f"StructuredQueryPlan validation failed: {sanitize_provider_message(str(parse_err))}")
+    except Exception as exc:
+        logger.error(f"AI Query Planning failed: {sanitize_provider_message(str(exc))}")
+
+    # Deterministic fallback planner
+    logger.info("Falling back to deterministic heuristic planner.")
+    fallback_plan = generate_heuristic_plan(cleaned_question, schema_info, recent_messages=recent_messages)
+    if fallback_plan.intent is None:
+        fallback_plan.intent = UserIntent.ANALYTICAL_QUERY
+    return fallback_plan

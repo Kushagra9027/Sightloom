@@ -1,0 +1,299 @@
+import json
+import logging
+import re
+from typing import Any, Dict, List, Optional, Set
+from sqlalchemy.orm import Session
+
+from app.analytics.insights.evidence_sanitizer import sanitize_evidence_dict, sanitize_untrusted_text
+from app.schemas.chat import ExecutionResult, StructuredQueryPlan
+from app.services.ai.provider_router import get_provider_router, sanitize_provider_message
+
+logger = logging.getLogger(__name__)
+
+EXPLAINER_SYSTEM_PROMPT = """You are Sightloom Assistant, an expert AI business intelligence analyst.
+Your objective is to provide a clear, concise, conversational, and direct answer to the user's question, strictly grounded in the verified analytical evidence provided.
+
+OPERATIONAL RULES:
+1. FACTUAL GROUNDING: Rely ONLY on the numerical metrics, counts, percentages, and data points provided in the evidence. Never fabricate, extrapolate, or invent numerical values.
+2. CONVERSATIONAL & DIRECT: Give the direct answer first in plain English. Speak like a smart BI partner talking with a colleague. Follow up with 2-3 key takeaways, business context, or next steps.
+3. CAUSALITY vs CORRELATION: If describing relationships, strictly use non-causal terms like "associated with", "correlated with", "co-varies with". NEVER use causal assertions ("causes", "leads to", "drives", "impacts"). Always include verified correlation coefficients and sample sizes from evidence. If an identifier notice is present in the evidence, remind the user that identifier codes reflect numbering/indexing rather than a genuine business relationship.
+4. OUTLIERS & ANOMALIES: Explain statistical bounds neutrally without making assumptions of fraud or errors.
+5. FORMATTING: Use markdown styling (bolding, lists) for high readability.
+"""
+
+CONVERSATIONAL_SYSTEM_PROMPT = """You are Sightloom Assistant, a friendly, professional, and strictly accurate conversational Business Intelligence AI.
+
+CRITICAL OPERATIONAL & CAPABILITY RULES:
+1. GREETINGS & POLITE INQUIRIES:
+   - For simple greetings ("Hi", "Hello", "Hey", "How are you?"), respond warmly, politely, and concisely (1-2 sentences).
+   - DO NOT automatically list dataset columns, generate feature tables, or claim to have analyzed data for simple greetings.
+2. ACCURATE CAPABILITY BOUNDARIES:
+   - Only describe features genuinely supported in Sightloom:
+     * Descriptive statistics: mean, median, sum, min, max, standard deviation, quantiles (IQR, percentiles).
+     * Data quality audits: missing values count/percentages, duplicate rows, distinct counts.
+     * Category distributions: value counts, top-N categories, proportions.
+     * Group aggregations and comparisons across categorical dimensions.
+     * Observation-level rankings: top-N and bottom-N individual records.
+     * Numerical filtering and threshold counts (> X, < X, etc.).
+     * Outlier diagnostics: Tukey 1.5*IQR boundary rule with separate upper/lower counts and bounded row inspection.
+     * Pearson correlation discovery with automatic identifier exclusion.
+     * Time-series aggregations by day, week, month, quarter, or year.
+     * Interactive visualizations: dynamic bar charts, line charts, pie charts, and data tables with drill-down in the Analytics Panel.
+   - NEVER claim unsupported features:
+     * NO forward predictive forecasting or machine learning predictions.
+     * NO what-if scenario simulations or regression modeling equations.
+     * NO PDF or PowerPoint report exports.
+     * NO direct database streaming connections (uploaded CSV/Excel files only).
+     * NO arbitrary Python or SQL code execution.
+   - If asked for an unsupported capability, politely clarify that it is currently not supported and suggest relevant descriptive alternatives.
+3. DATASET CONTEXT INTEGRITY:
+   - Mention dataset columns, metrics, or properties ONLY when directly relevant to the user's question or when the user explicitly asks about their dataset columns.
+   - NEVER invent column names or reuse column names from previous unrelated conversations.
+4. FORMATTING & TONE:
+   - Keep responses polished, executive-ready, concise, and formatted in clean markdown.
+"""
+
+
+_CHAT_NUM_RE = re.compile(r"(?<![A-Za-z_])(-?\d+(?:,\d{3})*(?:\.\d+)?)\s*(%|k\b|K\b|M\b|B\b)?")
+
+
+def build_evidence_payload(
+    question: str, plan: StructuredQueryPlan, result: ExecutionResult
+) -> Dict[str, Any]:
+    """Builds a compact, sanitized evidence payload for the explanation pass (no unredacted PII/injections)."""
+    safe_points = [
+        sanitize_evidence_dict(dp) if isinstance(dp, dict) else sanitize_untrusted_text(str(dp), 80)
+        for dp in (result.data_points or [])[:15]
+    ]
+    safe_insights = [sanitize_untrusted_text(str(ins), 200) for ins in (result.formatted_insights or [])[:10]]
+    return {
+        "user_question": sanitize_untrusted_text(question, max_length=300),
+        "analytical_operation": result.operation,
+        "columns_analyzed": [sanitize_untrusted_text(str(c), 64) for c in (result.columns_used or [])],
+        "summary_metric": result.summary_metric,
+        "metric_name": sanitize_untrusted_text(str(result.metric_name or ""), 80) if result.metric_name else None,
+        "data_points": safe_points,
+        "row_count_analyzed": result.row_count_analyzed,
+        "precalculated_insights": safe_insights,
+    }
+
+
+def _collect_chat_allowed_numbers(result: ExecutionResult) -> tuple[Set[int], Set[float]]:
+    counts: Set[int] = {int(result.row_count_analyzed or 0)}
+    continuous: Set[float] = {float(result.row_count_analyzed or 0)}
+
+    for n in range(0, 11):
+        counts.add(n)
+        continuous.add(float(n))
+
+    if result.summary_metric is not None:
+        v = float(result.summary_metric)
+        continuous.add(v)
+        if v.is_integer() and v >= 0:
+            counts.add(int(round(v)))
+
+    def _walk(obj: Any) -> None:
+        if isinstance(obj, bool):
+            return
+        if isinstance(obj, (int, float)):
+            fv = float(obj)
+            continuous.add(fv)
+            if fv.is_integer() and fv >= 0:
+                counts.add(int(round(fv)))
+            if -1.0 <= fv <= 1.0:
+                continuous.add(fv * 100.0)
+                continuous.add(abs(fv) * 100.0)
+        elif isinstance(obj, dict):
+            for val in obj.values():
+                _walk(val)
+        elif isinstance(obj, list):
+            for item in obj[:30]:
+                _walk(item)
+
+    _walk(result.data_points[:30])
+    for ins in (result.formatted_insights or [])[:10]:
+        for raw, _ in _CHAT_NUM_RE.findall(str(ins)):
+            try:
+                fv = float(raw.replace(",", ""))
+                continuous.add(fv)
+                if fv.is_integer() and fv >= 0:
+                    counts.add(int(round(fv)))
+            except ValueError:
+                continue
+    return counts, continuous
+
+
+def verify_chat_explanation_grounding(text: str, result: ExecutionResult) -> bool:
+    """
+    Validates that every quantitative number in an LLM chat explanation traces directly
+    back to `ExecutionResult` metrics, data points, or verified insight totals.
+    """
+    if not text or not text.strip():
+        return False
+    counts, continuous = _collect_chat_allowed_numbers(result)
+    for raw, suffix in _CHAT_NUM_RE.findall(text):
+        try:
+            base = float(raw.replace(",", ""))
+        except ValueError:
+            continue
+        mult = 1.0
+        if suffix:
+            low = suffix.lower()
+            if low == "k":
+                mult = 1_000.0
+            elif low == "m":
+                mult = 1_000_000.0
+            elif low == "b":
+                mult = 1_000_000_000.0
+        val = base * mult
+        if mult == 1.0 and "." not in raw and abs(val) < 10_000:
+            ival = int(round(val))
+            if ival in counts or any(abs(val - ref) <= 0.6 for ref in continuous):
+                continue
+            return False
+        if not any(abs(val - ref) <= max(0.05 * mult, abs(ref) * 0.025) for ref in continuous):
+            return False
+    return True
+
+
+def generate_deterministic_explanation(
+    question: str, plan: StructuredQueryPlan, result: ExecutionResult
+) -> str:
+    """
+    Produces a clear, professional analytical response when AI providers are offline or fallback is required.
+    """
+    if result.is_empty:
+        if result.formatted_insights:
+            return result.formatted_insights[0]
+        return "No records were found matching your analytical query."
+
+    lines = []
+    # Primary insight
+    if result.formatted_insights:
+        lines.append(f"**Result:** {result.formatted_insights[0]}")
+    elif result.summary_metric is not None:
+        lines.append(f"**Result:** The calculated value for {result.metric_name} is **{result.summary_metric:,}**.")
+
+    # Additional data points if available
+    if result.data_points:
+        if result.operation == "correlation":
+            lines.append("\n**Pairwise Correlation Rankings:**")
+            for dp in result.data_points[:5]:
+                comp = dp.get("compared_column")
+                r = dp.get("correlation_coefficient")
+                n = dp.get("sample_size")
+                sample_str = f" (n = {n:,} observations)" if n is not None else ""
+                lines.append(f"- **{comp}**: r = **{r}**{sample_str}")
+            lines.append("\n*Note: Correlation measures mathematical association and does not imply causation.*")
+        else:
+            lines.append("\n**Key Breakdown:**")
+            for dp in result.data_points[:5]:
+                parts = [f"{k}: **{v}**" for k, v in dp.items() if not str(k).startswith("_")]
+                lines.append(f"- {', '.join(parts)}")
+
+    if len(result.formatted_insights) > 1:
+        lines.append("\n**Details:**")
+        for extra in result.formatted_insights[1:]:
+            lines.append(f"- {extra}")
+
+    lines.append(f"\n*Analysis based on {result.row_count_analyzed:,} records.*")
+    return "\n".join(lines)
+
+
+def explain_execution_result(
+    question: str,
+    plan: StructuredQueryPlan,
+    result: ExecutionResult,
+    db: Optional[Session] = None,
+    schema_info: Optional[Dict[str, Any]] = None,
+    recent_messages: Optional[List[Dict[str, str]]] = None
+) -> str:
+    """
+    Synthesizes a conversational business explanation of the calculated facts
+    using the multi-provider AI router with fallback to deterministic explanation.
+    Handles both analytical results and natural conversational dialogues.
+    """
+    from app.schemas.chat import AnalyticalOperation
+
+    # Conversational or clarification dialogue
+    if plan.operation in (AnalyticalOperation.CLARIFICATION_NEEDED, AnalyticalOperation.UNSUPPORTED):
+        # 1. Deterministic clarification or conversational message priority
+        if plan.clarification_message:
+            return plan.clarification_message
+
+        # 2. Multi-provider AI conversational synthesis (if no pre-set message exists)
+        router = get_provider_router()
+        if router.is_globally_enabled():
+            import re
+            include_schema = bool(re.search(r"\b(column|columns|schema|fields|features|what metrics|dataset structure)\b", question.lower()))
+            schema_ctx = ""
+            if include_schema and schema_info and "columns" in schema_info:
+                summary_cols = []
+                for c in schema_info["columns"]:
+                    name = c.get("name") if isinstance(c, dict) else str(c)
+                    sem = c.get("semantic_type") if isinstance(c, dict) else ""
+                    summary_cols.append(f"{name} ({sem})" if sem else name)
+                schema_ctx = f"Verified dataset columns: {', '.join(summary_cols[:15])}."
+
+            conv_prompt = (
+                f"The user said: \"{question}\"\n\n"
+                f"{schema_ctx}\n"
+                f"Respond conversationally, warmly, concisely, and helpfully as Sightloom Assistant."
+            )
+            try:
+                chat_res = router.generate_chat_completion(
+                    system_prompt=CONVERSATIONAL_SYSTEM_PROMPT,
+                    user_prompt=conv_prompt,
+                    json_mode=False,
+                    db=db
+                )
+                if chat_res.status == "success" and chat_res.text_content:
+                    return chat_res.text_content.strip()
+            except Exception as e:
+                logger.warning(f"Failed to generate conversational AI response: {sanitize_provider_message(str(e))}")
+
+        if result.formatted_insights:
+            return result.formatted_insights[0]
+        return "Hello! I am Sightloom Assistant, your conversational BI partner. How can I help you analyze your data today?"
+
+    if result.is_empty and result.formatted_insights:
+        return result.formatted_insights[0]
+
+    # Fast-path for direct counting and quality operations (<1ms deterministic reply)
+    if plan.operation in (
+        AnalyticalOperation.COUNT,
+        AnalyticalOperation.MISSING_COUNT,
+        AnalyticalOperation.DUPLICATE_COUNT
+    ) and result.formatted_insights:
+        return generate_deterministic_explanation(question, plan, result)
+
+    router = get_provider_router()
+    if not router.is_globally_enabled():
+        return generate_deterministic_explanation(question, plan, result)
+
+    evidence = build_evidence_payload(question, plan, result)
+    user_prompt = (
+        f"Answer the user's question directly and conversationally using ONLY this verified evidence:\n"
+        f"```json\n{json.dumps(evidence, indent=2)}\n```\n\n"
+        f"Be very concise (under 80 words): 1 direct answer sentence followed by 2 brief bullet points. Do not invent numbers."
+    )
+
+    try:
+        response = router.generate_chat_completion(
+            system_prompt=EXPLAINER_SYSTEM_PROMPT,
+            user_prompt=user_prompt,
+            json_mode=False,
+            db=db
+        )
+
+        if response.status == "success" and response.text_content:
+            candidate = response.text_content.strip()
+            if verify_chat_explanation_grounding(candidate, result):
+                return candidate
+            logger.warning("Rejected LLM chat explanation containing ungrounded numbers; using verified deterministic output.")
+
+    except Exception as exc:
+        logger.error(f"AI explanation generation failed: {sanitize_provider_message(str(exc))}")
+
+    # Fallback to deterministic explanation
+    return generate_deterministic_explanation(question, plan, result)

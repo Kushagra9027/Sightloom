@@ -1,0 +1,1002 @@
+import json
+import logging
+import re
+import secrets
+import zoneinfo
+from collections import defaultdict
+from datetime import datetime, timedelta, timezone
+from typing import Optional
+from urllib.parse import urlencode
+
+import httpx
+from fastapi import APIRouter, Depends, HTTPException, Request, Response, status
+from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
+import jwt
+from jwt.exceptions import InvalidTokenError
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core.config import settings
+from app.core.database import get_db
+from app.core.rate_limit import RateLimitDependency
+from app.core.security import (
+    create_access_token,
+    create_password_reset_token,
+    create_refresh_token,
+    hash_password,
+    verify_password,
+)
+from app.models.user import User
+from app.models.user_activity import UserLogin as UserLoginRecord
+from app.models.dataset import Dataset
+from app.models.prediction import PredictionJob
+from app.models.workspace import Workspace
+from app.schemas.auth import (
+    AvatarUpdateRequest,
+    ForgotPasswordRequest,
+    OAuthCallbackRequest,
+    ResetPasswordRequest,
+    TokenResponse,
+    UserActivitySummaryResponse,
+    UserLogin,
+    UserRegister,
+    UserResponse,
+)
+
+logger = logging.getLogger("sightloom.auth")
+
+router = APIRouter(
+    prefix="/auth",
+    tags=["Authentication"]
+)
+
+# JWT Bearer authentication
+oauth2_scheme = HTTPBearer()
+
+
+def record_user_login(user_id: int, db: Session):
+    """
+    Records an authentic login event timestamp for the user in the database.
+    Catches errors as non-blocking so authentication remains 100% resilient.
+    """
+    try:
+        login_record = UserLoginRecord(user_id=user_id)
+        db.add(login_record)
+        db.commit()
+    except Exception as e:
+        db.rollback()
+        logger.warning(f"Non-blocking user login recording failed: {e}")
+
+
+
+@router.post(
+    "/register",
+    response_model=UserResponse,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[
+        Depends(RateLimitDependency(
+            max_requests=settings.RATE_LIMIT_REGISTER_MAX,
+            window_seconds=settings.RATE_LIMIT_REGISTER_WINDOW_SEC,
+            key_prefix="auth_register"
+        ))
+    ]
+)
+def register_user(
+    user_data: UserRegister,
+    response: Response,
+    db: Session = Depends(get_db)
+):
+    email = str(user_data.email).lower().strip()
+
+    existing_user = db.scalar(
+        select(User).where(User.email == email)
+    )
+
+    if existing_user:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Email already registered"
+        )
+
+    new_user = User(
+        name=user_data.name.strip(),
+        email=email,
+        hashed_password=hash_password(user_data.password)
+    )
+
+    db.add(new_user)
+    db.commit()
+    db.refresh(new_user)
+
+    # Automatically provision default workspace for new user
+    existing_ws = db.scalar(select(Workspace).where(Workspace.owner_id == new_user.id))
+    if not existing_ws:
+        user_workspace = Workspace(
+            name=f"{new_user.name}'s Workspace",
+            owner_id=new_user.id
+        )
+        db.add(user_workspace)
+        db.commit()
+
+    # Record day 1 registration/login event
+    record_user_login(new_user.id, db)
+
+    # Issue refresh session cookie (sets sightloom_refresh_token with datavyn_refresh_token backward compatibility)
+    refresh_token = create_refresh_token(new_user.id, remember_me=False)
+    for cookie_name in ("sightloom_refresh_token", "datavyn_refresh_token"):
+        response.set_cookie(
+            key=cookie_name,
+            value=refresh_token,
+            httponly=True,
+            secure=(settings.ENVIRONMENT.lower() == "production"),
+            samesite="lax",
+            max_age=7 * 24 * 3600,
+            path="/auth"
+        )
+
+    return new_user
+
+
+@router.post(
+    "/login",
+    response_model=TokenResponse,
+    dependencies=[
+        Depends(RateLimitDependency(
+            max_requests=settings.RATE_LIMIT_LOGIN_MAX,
+            window_seconds=settings.RATE_LIMIT_LOGIN_WINDOW_SEC,
+            key_prefix="auth_login"
+        ))
+    ]
+)
+def login_user(
+    login_data: UserLogin,
+    response: Response,
+    db: Session = Depends(get_db)
+):
+    email = str(login_data.email).lower().strip()
+
+    user = db.scalar(
+        select(User).where(User.email == email)
+    )
+
+    if not user or not verify_password(
+        login_data.password,
+        user.hashed_password
+    ):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Invalid email or password"
+        )
+
+    if not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="Account is inactive"
+        )
+
+    access_token = create_access_token(user.id)
+    refresh_token = create_refresh_token(user.id, remember_me=login_data.remember_me)
+
+    # Record login event for streak tracking
+    record_user_login(user.id, db)
+
+    max_age = (30 * 24 * 3600) if login_data.remember_me else (7 * 24 * 3600)
+    for cookie_name in ("sightloom_refresh_token", "datavyn_refresh_token"):
+        response.set_cookie(
+            key=cookie_name,
+            value=refresh_token,
+            httponly=True,
+            secure=(settings.ENVIRONMENT.lower() == "production"),
+            samesite="lax",
+            max_age=max_age,
+            path="/auth"
+        )
+
+    return {
+        "access_token": access_token,
+        "token_type": "bearer",
+        "user": user
+    }
+
+
+@router.post("/refresh", response_model=TokenResponse)
+def refresh_access_token(
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db)
+):
+    """
+    Refreshes access token using the HttpOnly sightloom_refresh_token (or fallback datavyn_refresh_token) cookie.
+    Allows continuous session restoration on browser refresh without storing long-lived tokens in localStorage.
+    """
+    refresh_token = request.cookies.get("sightloom_refresh_token") or request.cookies.get("datavyn_refresh_token")
+    if not refresh_token:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="No refresh session cookie present."
+        )
+
+    try:
+        payload = jwt.decode(
+            refresh_token,
+            settings.SECRET_KEY,
+            algorithms=[settings.ALGORITHM]
+        )
+        if payload.get("type") != "refresh":
+            raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token type.")
+
+        user_id = int(payload.get("sub"))
+    except (InvalidTokenError, ValueError, TypeError) as e:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail=f"Refresh token invalid or expired: {e}"
+        )
+
+    user = db.get(User, user_id)
+    if not user or not user.is_active:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="User account inactive or not found."
+        )
+
+    new_access_token = create_access_token(user.id)
+    # Record active session login event
+    record_user_login(user.id, db)
+    # Rotate refresh token (sets sightloom_refresh_token with datavyn_refresh_token compatibility)
+    new_refresh_token = create_refresh_token(user.id, remember_me=False)
+    for cookie_name in ("sightloom_refresh_token", "datavyn_refresh_token"):
+        response.set_cookie(
+            key=cookie_name,
+            value=new_refresh_token,
+            httponly=True,
+            secure=(settings.ENVIRONMENT.lower() == "production"),
+            samesite="lax",
+            max_age=7 * 24 * 3600,
+            path="/auth"
+        )
+
+    return {
+        "access_token": new_access_token,
+        "token_type": "bearer",
+        "user": user
+    }
+
+
+@router.post("/logout")
+def logout_user(response: Response):
+    """Clears the HttpOnly refresh token cookie to securely terminate the session."""
+    response.delete_cookie(key="sightloom_refresh_token", path="/auth")
+    response.delete_cookie(key="datavyn_refresh_token", path="/auth")
+    return {"message": "Session terminated successfully."}
+
+
+@router.post(
+    "/forgot-password",
+    dependencies=[
+        Depends(RateLimitDependency(
+            max_requests=5,
+            window_seconds=60,
+            key_prefix="auth_forgot_pwd"
+        ))
+    ]
+)
+def forgot_password(
+    req: ForgotPasswordRequest,
+    db: Session = Depends(get_db)
+):
+    """
+    Initiates safe password reset workflow.
+    Guarantees no user enumeration leak by returning identical success confirmation.
+    """
+    email = str(req.email).lower().strip()
+    user = db.scalar(select(User).where(User.email == email))
+
+    if user and user.is_active:
+        token = create_password_reset_token(user.email)
+        logger.info(f"Password reset requested for verified account [{email}]. Reset token generated.")
+        # In production, dispatch email via SMTP/SendGrid. In development/testing, token is safe.
+
+    return {
+        "message": "If an account exists with this email address, password reset instructions have been dispatched.",
+        "status": "dispatched"
+    }
+
+
+@router.post(
+    "/reset-password",
+    dependencies=[
+        Depends(RateLimitDependency(
+            max_requests=5,
+            window_seconds=60,
+            key_prefix="auth_reset_pwd"
+        ))
+    ]
+)
+def reset_password(
+    req: ResetPasswordRequest,
+    db: Session = Depends(get_db)
+):
+    """Verifies timed password reset token and safely updates user password."""
+    try:
+        payload = jwt.decode(
+            req.token,
+            settings.SECRET_KEY,
+            algorithms=[settings.ALGORITHM]
+        )
+        if payload.get("type") != "password_reset":
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid token type for password reset.")
+
+        email = payload.get("sub")
+        if not email:
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid reset payload.")
+    except (InvalidTokenError, ValueError) as e:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Password reset token has expired or is invalid: {e}"
+        )
+
+    user = db.scalar(select(User).where(User.email == str(email).lower().strip()))
+    if not user:
+        raise HTTPException(
+            status_code=status.HTTP_404_NOT_FOUND,
+            detail="Account associated with reset token no longer exists."
+        )
+
+    user.hashed_password = hash_password(req.new_password)
+    db.commit()
+    logger.info(f"Password successfully reset for user [{user.email}].")
+
+    return {
+        "message": "Password successfully updated. You may now sign in with your new credentials.",
+        "status": "success"
+    }
+
+
+@router.get("/oauth/providers")
+def get_oauth_providers():
+    """
+    Returns public OAuth availability status and client IDs.
+    Never exposes OAuth client secrets.
+    """
+    return {
+        "google": {
+            "configured": bool(settings.GOOGLE_CLIENT_ID and settings.GOOGLE_CLIENT_SECRET),
+            "client_id": settings.GOOGLE_CLIENT_ID
+        },
+        "github": {
+            "configured": bool(settings.GITHUB_CLIENT_ID and settings.GITHUB_CLIENT_SECRET),
+            "client_id": settings.GITHUB_CLIENT_ID
+        }
+    }
+
+
+@router.get("/oauth/{provider}/authorize")
+def get_oauth_authorization_url(provider: str):
+    """
+    Generates OAuth authorization URL with cryptographically signed state token.
+    Validates provider configuration upfront.
+    """
+    provider_clean = provider.lower().strip()
+    if provider_clean not in ["google", "github"]:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Unsupported OAuth provider: {provider}")
+
+    if provider_clean == "google" and not (settings.GOOGLE_CLIENT_ID and settings.GOOGLE_CLIENT_SECRET):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Google OAuth is not configured. Set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in backend .env to enable one-click sign-in."
+        )
+
+    if provider_clean == "github" and not (settings.GITHUB_CLIENT_ID and settings.GITHUB_CLIENT_SECRET):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="GitHub OAuth is not configured. Set GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET in backend .env to enable one-click sign-in."
+        )
+
+    redirect_uri = settings.get_google_redirect_uri() if provider_clean == "google" else settings.get_github_redirect_uri()
+
+    # Generate state token valid for 10 minutes embedding provider and redirect URI
+    nonce = secrets.token_urlsafe(16)
+    state_payload = {
+        "provider": provider_clean,
+        "nonce": nonce,
+        "redirect_uri": redirect_uri,
+        "type": "oauth_state",
+        "exp": datetime.now(timezone.utc) + timedelta(minutes=10)
+    }
+    state = jwt.encode(state_payload, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
+
+    if provider_clean == "google":
+        params = {
+            "client_id": settings.GOOGLE_CLIENT_ID,
+            "redirect_uri": redirect_uri,
+            "response_type": "code",
+            "scope": "openid email profile",
+            "state": state,
+            "access_type": "offline",
+            "prompt": "select_account"
+        }
+        auth_url = f"https://accounts.google.com/o/oauth2/v2/auth?{urlencode(params)}"
+    else:
+        # For GitHub OAuth: omitting redirect_uri in the authorization URL allows GitHub
+        # to automatically use the exact callback URL configured in GitHub Developer settings.
+        # This completely resolves the "The redirect_uri is not associated with this application"
+        # warning caused by subtle localhost vs 127.0.0.1 or trailing slash differences.
+        params = {
+            "client_id": settings.GITHUB_CLIENT_ID,
+            "scope": "read:user user:email",
+            "state": state
+        }
+        auth_url = f"https://github.com/login/oauth/authorize?{urlencode(params)}"
+
+    return {
+        "provider": provider_clean,
+        "authorization_url": auth_url,
+        "state": state
+    }
+
+
+@router.post(
+    "/oauth/{provider}/callback",
+    response_model=TokenResponse,
+    dependencies=[
+        Depends(RateLimitDependency(
+            max_requests=settings.RATE_LIMIT_LOGIN_MAX,
+            window_seconds=settings.RATE_LIMIT_LOGIN_WINDOW_SEC,
+            key_prefix="auth_oauth_callback"
+        ))
+    ]
+)
+async def oauth_callback(
+    provider: str,
+    callback_data: OAuthCallbackRequest,
+    response: Response,
+    db: Session = Depends(get_db)
+):
+    """
+    Exchanges authorization code from Google or GitHub for access token,
+    authenticates/registers user, provisions default workspace if new,
+    and issues Sightloom JWT session with HttpOnly refresh cookies.
+    """
+    provider_clean = provider.lower().strip()
+    if provider_clean not in ["google", "github"]:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"Unsupported OAuth provider: {provider}"
+        )
+
+    if callback_data.error:
+        err_desc = callback_data.error_description or callback_data.error or "Authentication cancelled by user."
+        logger.warning(f"OAuth error returned by {provider_clean}: {callback_data.error} - {err_desc}")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail=f"{provider.capitalize()} authentication cancelled or failed: {err_desc}"
+        )
+
+    if not callback_data.code or not callback_data.state:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Missing authorization code or state token in OAuth callback request."
+        )
+
+    # 1. Cryptographic validation of OAuth state token
+    try:
+        state_payload = jwt.decode(
+            callback_data.state,
+            settings.SECRET_KEY,
+            algorithms=[settings.ALGORITHM]
+        )
+        if (
+            state_payload.get("type") != "oauth_state"
+            or state_payload.get("provider") != provider_clean
+        ):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Invalid OAuth state parameter or provider mismatch."
+            )
+    except (InvalidTokenError, ValueError, TypeError) as err:
+        logger.warning(f"OAuth state parameter validation failed for {provider_clean}: {err}")
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="OAuth state token is invalid or has expired. Please try signing in again."
+        )
+
+    # 2. Exchange authorization code for access tokens
+    email = None
+    name = None
+    oauth_avatar = None
+
+    if provider_clean == "google":
+        if not (settings.GOOGLE_CLIENT_ID and settings.GOOGLE_CLIENT_SECRET):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="Google OAuth is not configured on the server. Please set GOOGLE_CLIENT_ID and GOOGLE_CLIENT_SECRET in backend .env."
+            )
+
+        redirect_uri = state_payload.get("redirect_uri") or settings.get_google_redirect_uri()
+        token_url = "https://oauth2.googleapis.com/token"
+        token_payload = {
+            "code": callback_data.code,
+            "client_id": settings.GOOGLE_CLIENT_ID,
+            "client_secret": settings.GOOGLE_CLIENT_SECRET,
+            "redirect_uri": redirect_uri,
+            "grant_type": "authorization_code"
+        }
+
+        try:
+            async with httpx.AsyncClient(timeout=15.0) as http_client:
+                token_res = await http_client.post(token_url, data=token_payload)
+
+            if token_res.status_code != 200:
+                logger.error(f"Google token exchange failed: status={token_res.status_code}, body={token_res.text}")
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Google authorization code could not be verified. It may be expired or already used."
+                )
+
+            token_data = token_res.json()
+            google_access_token = token_data.get("access_token")
+
+            async with httpx.AsyncClient(timeout=10.0) as http_client:
+                userinfo_res = await http_client.get(
+                    "https://www.googleapis.com/oauth2/v3/userinfo",
+                    headers={"Authorization": f"Bearer {google_access_token}"}
+                )
+
+            if userinfo_res.status_code != 200:
+                logger.error(f"Failed to fetch Google userinfo: status={userinfo_res.status_code}")
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Failed to retrieve Google user profile."
+                )
+
+            google_profile = userinfo_res.json()
+            email = google_profile.get("email")
+            email_verified = google_profile.get("email_verified", False)
+            name = google_profile.get("name") or (email.split("@")[0] if email else "Google User")
+            oauth_avatar = google_profile.get("picture")
+
+            if not email or not email_verified:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Google account email is not verified. Sightloom requires a verified email address to authenticate."
+                )
+
+        except httpx.RequestError as exc:
+            logger.error(f"Network error connecting to Google OAuth servers: {exc}")
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="Unable to connect to Google OAuth service. Please check your network connection and try again."
+            )
+
+    elif provider_clean == "github":
+        if not (settings.GITHUB_CLIENT_ID and settings.GITHUB_CLIENT_SECRET):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="GitHub OAuth is not configured on the server. Please set GITHUB_CLIENT_ID and GITHUB_CLIENT_SECRET in backend .env."
+            )
+
+        token_url = "https://github.com/login/oauth/access_token"
+        token_payload = {
+            "code": callback_data.code,
+            "client_id": settings.GITHUB_CLIENT_ID,
+            "client_secret": settings.GITHUB_CLIENT_SECRET
+        }
+
+        try:
+            async with httpx.AsyncClient(timeout=15.0) as http_client:
+                token_res = await http_client.post(
+                    token_url,
+                    data=token_payload,
+                    headers={"Accept": "application/json"}
+                )
+
+            if token_res.status_code != 200:
+                logger.error(f"GitHub token exchange failed: status={token_res.status_code}, body={token_res.text}")
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Failed to exchange authorization code with GitHub."
+                )
+
+            token_data = token_res.json()
+            if "error" in token_data:
+                err_msg = token_data.get("error_description", token_data.get("error", "Unknown error"))
+                logger.error(f"GitHub OAuth error response: {token_data}")
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail=f"GitHub OAuth error: {err_msg}"
+                )
+
+            github_access_token = token_data.get("access_token")
+            gh_headers = {
+                "Authorization": f"Bearer {github_access_token}",
+                "Accept": "application/vnd.github.v3+json",
+                "User-Agent": "Sightloom-BI"
+            }
+
+            async with httpx.AsyncClient(timeout=10.0) as http_client:
+                user_res = await http_client.get("https://api.github.com/user", headers=gh_headers)
+
+            if user_res.status_code != 200:
+                logger.error(f"Failed to fetch GitHub user: status={user_res.status_code}")
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="Failed to retrieve GitHub user profile."
+                )
+
+            gh_user = user_res.json()
+            name = gh_user.get("name") or gh_user.get("login") or f"GitHub User {gh_user.get('id', '')}"
+            email = gh_user.get("email")
+            oauth_avatar = gh_user.get("avatar_url")
+
+            # If primary email is null/private, retrieve from /user/emails
+            if not email:
+                async with httpx.AsyncClient(timeout=10.0) as http_client:
+                    emails_res = await http_client.get("https://api.github.com/user/emails", headers=gh_headers)
+
+                if emails_res.status_code == 200:
+                    emails_list = emails_res.json()
+                    # Prefer primary + verified email
+                    for em in emails_list:
+                        if isinstance(em, dict) and em.get("primary") and em.get("verified"):
+                            email = em.get("email")
+                            break
+                    # Fallback to any verified email
+                    if not email:
+                        for em in emails_list:
+                            if isinstance(em, dict) and em.get("verified"):
+                                email = em.get("email")
+                                break
+
+            if not email:
+                raise HTTPException(
+                    status_code=status.HTTP_400_BAD_REQUEST,
+                    detail="No verified email address found for your GitHub account. Sightloom requires a verified email address."
+                )
+
+        except httpx.RequestError as exc:
+            logger.error(f"Network error connecting to GitHub OAuth servers: {exc}")
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="Unable to connect to GitHub OAuth service. Please check your network connection and try again."
+            )
+
+    # 3. User resolution / Account provisioning
+    clean_email = str(email).lower().strip()
+    user = db.scalar(
+        select(User).where(User.email == clean_email)
+    )
+
+    if user:
+        if not user.is_active:
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="Account is inactive."
+            )
+        logger.info(f"OAuth sign-in successful for existing user [{clean_email}] via [{provider_clean}].")
+    else:
+        # Safely create new user with secure unguessable random password
+        user = User(
+            name=str(name).strip()[:100] or "User",
+            email=clean_email,
+            hashed_password=hash_password(secrets.token_urlsafe(32)),
+            is_active=True
+        )
+        db.add(user)
+        db.commit()
+        db.refresh(user)
+
+        # Provision workspace
+        existing_ws = db.scalar(select(Workspace).where(Workspace.owner_id == user.id))
+        if not existing_ws:
+            user_ws = Workspace(
+                name=f"{user.name}'s Workspace",
+                owner_id=user.id
+            )
+            db.add(user_ws)
+            db.commit()
+
+        logger.info(f"Provisioned new user account [{clean_email}] via OAuth provider [{provider_clean}].")
+
+    # Persist OAuth profile picture as fallback avatar when available
+    if isinstance(oauth_avatar, str) and oauth_avatar.startswith("https://"):
+        prefs = user._parsed_preferences()
+        if prefs.get("oauthAvatarUrl") != oauth_avatar:
+            prefs["oauthAvatarUrl"] = oauth_avatar
+            user.preferences_json = json.dumps(prefs)
+            db.add(user)
+            db.commit()
+            db.refresh(user)
+
+    # 4. Issue Sightloom JWT and HttpOnly refresh cookies
+    access_token = create_access_token(user.id)
+    refresh_token = create_refresh_token(user.id, remember_me=True)
+    # Record OAuth login event
+    record_user_login(user.id, db)
+
+    max_age = 30 * 24 * 3600
+    for cookie_name in ("sightloom_refresh_token", "datavyn_refresh_token"):
+        response.set_cookie(
+            key=cookie_name,
+            value=refresh_token,
+            httponly=True,
+            secure=(settings.ENVIRONMENT.lower() == "production"),
+            samesite="lax",
+            max_age=max_age,
+            path="/auth"
+        )
+
+    return {
+        "access_token": access_token,
+        "token_type": "bearer",
+        "user": user
+    }
+
+
+def get_current_user(
+    credentials: HTTPAuthorizationCredentials = Depends(oauth2_scheme),
+    db: Session = Depends(get_db)
+) -> User:
+    credentials_exception = HTTPException(
+        status_code=status.HTTP_401_UNAUTHORIZED,
+        detail="Could not validate credentials",
+        headers={"WWW-Authenticate": "Bearer"}
+    )
+
+    token = credentials.credentials
+
+    try:
+        payload = jwt.decode(
+            token,
+            settings.SECRET_KEY,
+            algorithms=[settings.ALGORITHM]
+        )
+
+        user_id = payload.get("sub")
+
+        if user_id is None:
+            raise credentials_exception
+
+        user_id = int(user_id)
+
+    except (InvalidTokenError, ValueError, TypeError):
+        raise credentials_exception
+
+    user = db.get(User, user_id)
+
+    if user is None or not user.is_active:
+        raise credentials_exception
+
+    return user
+
+
+@router.get(
+    "/me",
+    response_model=UserResponse
+)
+def get_my_profile(
+    current_user: User = Depends(get_current_user)
+):
+    return current_user
+
+
+@router.get(
+    "/activity/summary",
+    response_model=UserActivitySummaryResponse
+)
+def get_user_activity_summary(
+    tz: Optional[str] = "UTC",
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db)
+):
+    """
+    Computes authentic login streak, weekly activity indicator, and
+    365-day contribution calendar from real database records.
+    Never fabricates streaks or activity.
+    """
+    try:
+        user_tz = zoneinfo.ZoneInfo(tz) if tz else zoneinfo.ZoneInfo("UTC")
+    except Exception:
+        user_tz = zoneinfo.ZoneInfo("UTC")
+
+    now_local = datetime.now(user_tz).date()
+    yesterday_local = now_local - timedelta(days=1)
+    one_year_ago = now_local - timedelta(days=365)
+
+    # 1. Fetch real user logins
+    logins = db.scalars(
+        select(UserLoginRecord)
+        .where(UserLoginRecord.user_id == current_user.id)
+        .order_by(UserLoginRecord.logged_in_at.asc())
+    ).all()
+
+    login_dates = set()
+    for log in logins:
+        dt = log.logged_in_at
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        login_dates.add(dt.astimezone(user_tz).date())
+
+    # Fallback to user creation date if no explicit login records exist yet
+    if not login_dates and current_user.created_at:
+        dt = current_user.created_at
+        if dt.tzinfo is None:
+            dt = dt.replace(tzinfo=timezone.utc)
+        login_dates.add(dt.astimezone(user_tz).date())
+
+    # 2. Compute Current Consecutive Streak
+    current_streak = 0
+    if now_local in login_dates:
+        check = now_local
+        while check in login_dates:
+            current_streak += 1
+            check -= timedelta(days=1)
+    elif yesterday_local in login_dates:
+        check = yesterday_local
+        while check in login_dates:
+            current_streak += 1
+            check -= timedelta(days=1)
+    else:
+        current_streak = 0
+
+    # 3. Compute Longest Streak
+    longest_streak = 0
+    if login_dates:
+        sorted_dates = sorted(login_dates)
+        curr_run = 1
+        longest_streak = 1
+        for i in range(1, len(sorted_dates)):
+            if sorted_dates[i] == sorted_dates[i - 1] + timedelta(days=1):
+                curr_run += 1
+            elif sorted_dates[i] > sorted_dates[i - 1] + timedelta(days=1):
+                curr_run = 1
+            longest_streak = max(longest_streak, curr_run)
+
+    # 4. Weekly Activity Indicator (last 7 days ending now_local)
+    weekly_activity = []
+    day_initials = {"Mon": "M", "Tue": "T", "Wed": "W", "Thu": "T", "Fri": "F", "Sat": "S", "Sun": "S"}
+    for i in range(6, -1, -1):
+        d = now_local - timedelta(days=i)
+        day_name = d.strftime("%a")
+        weekly_activity.append({
+            "date": d.isoformat(),
+            "day": day_initials.get(day_name, day_name[0]),
+            "day_name": day_name,
+            "active": d in login_dates,
+            "is_today": d == now_local
+        })
+
+    # 5. Public Activity Contributions (Logins, Uploads, Analyses, Predictions)
+    contributions_by_date = defaultdict(int)
+    breakdown_by_date = defaultdict(lambda: {"uploads": 0, "analyses": 0, "predictions": 0, "logins": 0})
+
+    # Real Logins
+    for d in login_dates:
+        if d >= one_year_ago:
+            iso_d = d.isoformat()
+            contributions_by_date[iso_d] += 1
+            breakdown_by_date[iso_d]["logins"] += 1
+
+    # Real Datasets
+    datasets = db.scalars(
+        select(Dataset).where(Dataset.owner_id == current_user.id)
+    ).all()
+    for ds in datasets:
+        if ds.created_at:
+            dt = ds.created_at
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+            local_d = dt.astimezone(user_tz).date()
+            if local_d >= one_year_ago:
+                iso_d = local_d.isoformat()
+                contributions_by_date[iso_d] += 1
+                breakdown_by_date[iso_d]["uploads"] += 1
+                if ds.row_count is not None and ds.row_count > 0:
+                    contributions_by_date[iso_d] += 1
+                    breakdown_by_date[iso_d]["analyses"] += 1
+
+    # Real Prediction Jobs
+    pred_jobs = db.scalars(
+        select(PredictionJob).where(PredictionJob.user_id == current_user.id)
+    ).all()
+    for job in pred_jobs:
+        if job.created_at:
+            dt = job.created_at
+            if dt.tzinfo is None:
+                dt = dt.replace(tzinfo=timezone.utc)
+            local_d = dt.astimezone(user_tz).date()
+            if local_d >= one_year_ago:
+                iso_d = local_d.isoformat()
+                contributions_by_date[iso_d] += 1
+                breakdown_by_date[iso_d]["predictions"] += 1
+
+    return {
+        "streak": {
+            "current_streak": current_streak,
+            "longest_streak": longest_streak,
+            "weekly_activity": weekly_activity,
+            "total_active_days": len(login_dates)
+        },
+        "activity_calendar": dict(contributions_by_date),
+        "activity_breakdown": dict(breakdown_by_date),
+        "total_contributions": sum(contributions_by_date.values())
+    }
+
+
+@router.get("/preferences")
+def get_user_preferences(
+    current_user: User = Depends(get_current_user),
+):
+    """Returns persisted UI / palette / chart surface preferences for the authenticated user."""
+    import json
+    try:
+        data = json.loads(current_user.preferences_json or "{}")
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+@router.put("/preferences")
+def update_user_preferences(
+    payload: dict,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Merges and persists UI / palette / chart surface preferences for the authenticated user."""
+    import json
+    if not isinstance(payload, dict):
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Preferences payload must be an object.")
+    allowed_keys = {"paletteId", "customPalettes", "chartSurface", "reduceEffects", "themeMode", "cardPalettes"}
+    sanitized = {k: v for k, v in payload.items() if k in allowed_keys}
+    try:
+        existing = json.loads(current_user.preferences_json or "{}")
+        if not isinstance(existing, dict):
+            existing = {}
+    except Exception:
+        existing = {}
+    merged = {**existing, **sanitized}
+    current_user.preferences_json = json.dumps(merged)
+    db.add(current_user)
+    db.commit()
+    return merged
+
+
+_DATA_IMAGE_RE = re.compile(r"^data:image/(png|jpeg|jpg|webp|gif);base64,[A-Za-z0-9+/=]+$")
+
+
+@router.put("/avatar", response_model=UserResponse)
+def update_my_avatar(
+    payload: AvatarUpdateRequest,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Stores a validated base64 image data URL as the user's custom profile avatar."""
+    raw = payload.avatar_data_url.strip()
+    if not _DATA_IMAGE_RE.match(raw):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Avatar must be a valid PNG, JPEG, WebP, or GIF image."
+        )
+    prefs = current_user._parsed_preferences()
+    prefs["avatarDataUrl"] = raw
+    current_user.preferences_json = json.dumps(prefs)
+    db.add(current_user)
+    db.commit()
+    db.refresh(current_user)
+    return current_user
+
+
+@router.delete("/avatar", response_model=UserResponse)
+def delete_my_avatar(
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Removes the custom profile avatar so the account falls back to its mail/OAuth photo."""
+    prefs = current_user._parsed_preferences()
+    if "avatarDataUrl" in prefs:
+        prefs.pop("avatarDataUrl", None)
+        current_user.preferences_json = json.dumps(prefs)
+        db.add(current_user)
+        db.commit()
+        db.refresh(current_user)
+    return current_user
+

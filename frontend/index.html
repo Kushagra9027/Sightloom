@@ -1,0 +1,36 @@
+<!doctype html>
+<html lang="en">
+
+<head>
+  <meta charset="UTF-8" />
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>SIGHTLOOM — Turn data into direction.</title>
+  <link rel="preload" href="/fonts/Geist-Variable.woff2" as="font" type="font/woff2" crossorigin />
+  <link rel="preload" href="/fonts/GeistMono-Variable.woff2" as="font" type="font/woff2" crossorigin />
+  <script>
+    (function () {
+      try {
+        var mode = localStorage.getItem("sightloom_theme_mode") || localStorage.getItem("sightloom_theme") || "dark";
+        var prefersDark = window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches;
+        var isDark = mode === "system" ? prefersDark : mode === "dark";
+        document.documentElement.classList.toggle("dark", isDark);
+        if (localStorage.getItem("sightloom_chart_surface") === "always-dark") {
+          document.documentElement.classList.add("chart-always-dark");
+        }
+        var reduce = localStorage.getItem("sightloom_reduce_effects");
+        var sysReduce = window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+        if (reduce === "true" || (reduce == null && sysReduce)) {
+          document.documentElement.classList.add("reduce-effects");
+        }
+      } catch (e) { }
+    })();
+  </script>
+</head>
+
+<body>
+  <div id="root"></div>
+  <script type="module" src="/src/main.jsx"></script>
+</body>
+
+</html>
