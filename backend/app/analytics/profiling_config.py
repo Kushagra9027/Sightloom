@@ -56,7 +56,6 @@ INGESTION_CONFIG = {
 DEFAULT_MISSING_TOKENS: List[str] = [
     "",
     "?",
-    "na",
     "n/a",
     "null",
     "none",

@@ -200,7 +200,15 @@ export default function PredictiveWorkspace({
         setInferenceResult(null);
 
         try {
-            const res = await runPredictionInference(datasetId, activeJob.id, inferenceInputs);
+            // Backend PredictionInferenceRequest expects `inputs` as a list of row dicts
+            const parsedRow = {};
+            Object.entries(inferenceInputs).forEach(([k, v]) => {
+                if (v === "" || v == null) return;
+                const num = Number(v);
+                parsedRow[k] = Number.isNaN(num) ? v : num;
+            });
+            const payload = selectedObjective === "time_series" ? [] : [parsedRow];
+            const res = await runPredictionInference(datasetId, activeJob.id, payload);
             setInferenceResult(res.data);
         } catch (err) {
             setInferenceError(err.response?.data?.detail || "Inference execution failed.");
@@ -494,24 +502,35 @@ export default function PredictiveWorkspace({
             )}
 
             {/* 4. Winning Model Results & Evaluation */}
-            {activeJobResults && (
+            {activeJobResults && (() => {
+                const winnerName = activeJobResults.selected_model_name || activeJobResults.winning_model_name || "Trained Model";
+                const candidates = activeJobResults.validation_summary?.candidate_evaluations || activeJobResults.candidate_evaluations || [];
+                const primaryMetricName = activeJobResults.primary_metric_name || activeJobResults.validation_summary?.primary_metric_name || "metric";
+                const winnerCandidate = candidates.find((c) => c.model_name === winnerName) || candidates[0];
+                const winnerScore =
+                    winnerCandidate?.aggregate_metrics?.[primaryMetricName] ??
+                    winnerCandidate?.primary_metric_value ??
+                    activeJobResults.primary_metric_value ??
+                    activeJobResults.baseline_primary_metric_value;
+
+                return (
                 <div className="rounded-2xl border border-neutral-200 dark:border-slate-800/80 bg-white dark:bg-slate-900/60 p-6 shadow-sm space-y-6">
                     <div className="flex items-center justify-between pb-4 border-b border-neutral-200 dark:border-slate-800">
                         <div className="flex items-center gap-2.5">
                             <CheckCircle2 className="w-5 h-5 text-emerald-600 dark:text-emerald-400" />
                             <div>
                                 <h3 className="text-base font-bold text-neutral-950 dark:text-white">
-                                    Winning Model Selected: {activeJobResults.winning_model_name}
+                                    Winning Model Selected: {winnerName}
                                 </h3>
                                 <p className="text-xs text-neutral-600 dark:text-slate-400">
-                                    Primary Evaluation Metric: <strong className="uppercase">{activeJobResults.primary_metric_name}</strong> = {activeJobResults.primary_metric_value?.toFixed(4)}
+                                    Primary Evaluation Metric: <strong className="uppercase">{primaryMetricName}</strong> = {typeof winnerScore === "number" ? winnerScore.toFixed(4) : "—"}
                                 </p>
                             </div>
                         </div>
                     </div>
 
                     {/* Candidate Comparison Table */}
-                    {activeJobResults.candidate_evaluations?.length > 0 && (
+                    {candidates.length > 0 && (
                         <div>
                             <h4 className="text-xs font-bold uppercase tracking-wider text-neutral-500 dark:text-slate-400 mb-3">
                                 Candidate Model Leaderboard:
@@ -523,33 +542,37 @@ export default function PredictiveWorkspace({
                                             <th className="p-3">Rank</th>
                                             <th className="p-3">Model Estimator</th>
                                             <th className="p-3">Family</th>
-                                            <th className="p-3">Score ({activeJobResults.primary_metric_name})</th>
+                                            <th className="p-3">Score ({primaryMetricName})</th>
                                             <th className="p-3">Validation Details</th>
                                         </tr>
                                     </thead>
                                     <tbody className="divide-y divide-neutral-200 dark:divide-slate-800 font-mono">
-                                        {activeJobResults.candidate_evaluations.map((cand, idx) => (
+                                        {candidates.map((cand, idx) => {
+                                            const scoreVal = cand.aggregate_metrics?.[primaryMetricName] ?? cand.primary_metric_value;
+                                            const isWinner = cand.model_name === winnerName || idx === 0;
+                                            return (
                                             <tr
                                                 key={idx}
                                                 className={`transition ${
-                                                    idx === 0
+                                                    isWinner
                                                         ? "bg-emerald-50/50 dark:bg-emerald-950/20 font-bold"
                                                         : "hover:bg-neutral-50 dark:hover:bg-slate-800/40"
                                                 }`}
                                             >
                                                 <td className="p-3">#{idx + 1}</td>
                                                 <td className="p-3 font-sans font-semibold text-neutral-950 dark:text-white">
-                                                    {cand.model_name} {idx === 0 && "🏆"}
+                                                    {cand.model_name} {isWinner && "🏆"}
                                                 </td>
                                                 <td className="p-3 text-neutral-600 dark:text-slate-400">{cand.model_family}</td>
                                                 <td className="p-3 font-bold text-neutral-950 dark:text-white">
-                                                    {cand.primary_metric_value?.toFixed(4)}
+                                                    {typeof scoreVal === "number" ? scoreVal.toFixed(4) : "—"}
                                                 </td>
                                                 <td className="p-3 text-[11px] text-neutral-500 dark:text-slate-400">
-                                                    {cand.evaluation_summary || "Cross-validated"}
+                                                    {cand.outperforms_baseline ? "Beats baseline" : (cand.is_baseline ? "Baseline" : "Cross-validated")}
                                                 </td>
                                             </tr>
-                                        ))}
+                                            );
+                                        })}
                                     </tbody>
                                 </table>
                             </div>
@@ -602,22 +625,38 @@ export default function PredictiveWorkspace({
                             </button>
 
                             {/* Inference Result Display */}
-                            {inferenceResult && (
+                            {inferenceResult && (() => {
+                                const firstPred = Array.isArray(inferenceResult.predictions)
+                                    ? inferenceResult.predictions[0]
+                                    : inferenceResult.predicted_value;
+                                const pi = inferenceResult.prediction_intervals;
+                                const lo95 = pi?.confidence_95_lower?.[0] ?? inferenceResult.uncertainty_lower;
+                                const hi95 = pi?.confidence_95_upper?.[0] ?? inferenceResult.uncertainty_upper;
+                                const lo80 = pi?.confidence_80_lower?.[0];
+                                const hi80 = pi?.confidence_80_upper?.[0];
+                                return (
                                 <div className="mt-3 p-4 rounded-xl border border-emerald-200 dark:border-emerald-900/60 bg-emerald-50/70 dark:bg-emerald-950/20 text-xs">
                                     <div className="font-bold text-emerald-800 dark:text-emerald-300 text-sm mb-1">
-                                        Predicted {selectedTarget}: {inferenceResult.predicted_value?.toFixed ? inferenceResult.predicted_value.toFixed(4) : String(inferenceResult.predicted_value)}
+                                        Predicted {selectedTarget}: {typeof firstPred === "number" ? firstPred.toFixed(4) : String(firstPred ?? "—")}
                                     </div>
-                                    {inferenceResult.uncertainty_lower != null && inferenceResult.uncertainty_upper != null && (
+                                    {lo80 != null && hi80 != null && (
                                         <p className="text-neutral-700 dark:text-emerald-200/80 font-mono text-[11px]">
-                                            90% Calibrated Conformal Interval: [{inferenceResult.uncertainty_lower.toFixed(3)}, {inferenceResult.uncertainty_upper.toFixed(3)}]
+                                            80% Interval: [{Number(lo80).toFixed(3)}, {Number(hi80).toFixed(3)}]
+                                        </p>
+                                    )}
+                                    {lo95 != null && hi95 != null && (
+                                        <p className="text-neutral-700 dark:text-emerald-200/80 font-mono text-[11px]">
+                                            95% Interval: [{Number(lo95).toFixed(3)}, {Number(hi95).toFixed(3)}]
                                         </p>
                                     )}
                                 </div>
-                            )}
+                                );
+                            })()}
                         </form>
                     </div>
                 </div>
-            )}
+                );
+            })()}
 
             {/* 6. Persisted Model History */}
             {models.length > 0 && (

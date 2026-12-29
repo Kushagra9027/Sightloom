@@ -105,12 +105,20 @@ def test_auth_logout_clears_cookie():
 def test_auth_forgot_and_reset_password(auth_test_user):
     client = TestClient(app)
 
-    # 1. Forgot password request
-    res_forgot = client.post("/auth/forgot-password", json={"email": auth_test_user.email})
-    assert res_forgot.status_code == 200
-    assert "dispatched" in res_forgot.json()["status"]
+    # 1. Without SMTP configured, forgot-password honestly reports 503
+    with patch.object(settings, "SMTP_HOST", ""):
+        res_no_smtp = client.post("/auth/forgot-password", json={"email": auth_test_user.email})
+        assert res_no_smtp.status_code == 503
 
-    # 2. Reset password using generated token
+    # 2. With SMTP configured, forgot-password dispatches email and returns 200
+    with patch.object(settings, "SMTP_HOST", "smtp.example.com"), \
+         patch("app.api.auth._send_password_reset_email") as mock_send:
+        res_forgot = client.post("/auth/forgot-password", json={"email": auth_test_user.email})
+        assert res_forgot.status_code == 200
+        assert "dispatched" in res_forgot.json()["status"]
+        mock_send.assert_called_once()
+
+    # 3. Reset password using generated token
     token = create_password_reset_token(auth_test_user.email)
     res_reset = client.post("/auth/reset-password", json={
         "token": token,
@@ -119,7 +127,14 @@ def test_auth_forgot_and_reset_password(auth_test_user):
     assert res_reset.status_code == 200
     assert res_reset.json()["status"] == "success"
 
-    # 3. Verify user can log in with new password
+    # 4. Reusing the same reset token must be rejected (single-use)
+    res_reuse = client.post("/auth/reset-password", json={
+        "token": token,
+        "new_password": "AnotherPassword123!"
+    })
+    assert res_reuse.status_code == 400
+
+    # 5. Verify user can log in with new password
     res_login_new = client.post("/auth/login", json={
         "email": auth_test_user.email,
         "password": "NewUpdatedPassword123!"
@@ -199,6 +214,7 @@ def test_oauth_callback_google_success_new_user():
         "exp": datetime.now(timezone.utc) + timedelta(minutes=10)
     }
     state = jwt.encode(state_payload, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
+    client.cookies.set("sightloom_oauth_state", "test_nonce_123")
 
     mock_token_resp = MagicMock()
     mock_token_resp.status_code = 200
@@ -254,6 +270,7 @@ def test_oauth_callback_google_unverified_email_rejected():
         "exp": datetime.now(timezone.utc) + timedelta(minutes=10)
     }
     state = jwt.encode(state_payload, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
+    client.cookies.set("sightloom_oauth_state", "test_nonce_unverified")
 
     mock_token_resp = MagicMock()
     mock_token_resp.status_code = 200
@@ -295,6 +312,7 @@ def test_oauth_callback_github_success_with_private_email():
         "exp": datetime.now(timezone.utc) + timedelta(minutes=10)
     }
     state = jwt.encode(state_payload, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
+    client.cookies.set("sightloom_oauth_state", "test_nonce_gh")
 
     mock_token_resp = MagicMock()
     mock_token_resp.status_code = 200

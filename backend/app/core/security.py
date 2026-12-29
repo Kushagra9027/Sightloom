@@ -1,3 +1,4 @@
+import secrets
 from datetime import datetime, timedelta, timezone
 from typing import Optional
 
@@ -23,7 +24,11 @@ def verify_password(
     )
 
 
-def create_access_token(user_id: int, expires_delta: Optional[timedelta] = None) -> str:
+def create_access_token(
+    user_id: int,
+    token_version: int = 0,
+    expires_delta: Optional[timedelta] = None
+) -> str:
     if expires_delta:
         expires = datetime.now(timezone.utc) + expires_delta
     else:
@@ -34,6 +39,8 @@ def create_access_token(user_id: int, expires_delta: Optional[timedelta] = None)
     payload = {
         "sub": str(user_id),
         "type": "access",
+        "ver": int(token_version),
+        "jti": secrets.token_hex(16),
         "exp": expires
     }
 
@@ -44,13 +51,19 @@ def create_access_token(user_id: int, expires_delta: Optional[timedelta] = None)
     )
 
 
-def create_refresh_token(user_id: int, remember_me: bool = False) -> str:
+def create_refresh_token(
+    user_id: int,
+    remember_me: bool = False,
+    token_version: int = 0
+) -> str:
     days = 30 if remember_me else 7
     expires = datetime.now(timezone.utc) + timedelta(days=days)
 
     payload = {
         "sub": str(user_id),
         "type": "refresh",
+        "ver": int(token_version),
+        "jti": secrets.token_hex(16),
         "exp": expires
     }
 
@@ -61,12 +74,14 @@ def create_refresh_token(user_id: int, remember_me: bool = False) -> str:
     )
 
 
-def create_password_reset_token(email: str) -> str:
+def create_password_reset_token(email: str, token_version: int = 0) -> str:
     expires = datetime.now(timezone.utc) + timedelta(minutes=15)
 
     payload = {
         "sub": email.lower().strip(),
         "type": "password_reset",
+        "ver": int(token_version),
+        "jti": secrets.token_hex(16),
         "exp": expires
     }
 

@@ -8,6 +8,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy import text, inspect as sa_inspect
 
 from app.api.auth import router as auth_router
+from app.api.billing import router as billing_router
 from app.api.chat import router as chat_router
 from app.api.datasets import router as dataset_router
 from app.api.filters import router as filters_router
@@ -105,6 +106,7 @@ app.add_middleware(
 # Routers
 # -----------------------------------------------------------------------------
 app.include_router(auth_router)
+app.include_router(billing_router)
 app.include_router(workspace_router)
 app.include_router(dataset_router)
 app.include_router(filters_router)

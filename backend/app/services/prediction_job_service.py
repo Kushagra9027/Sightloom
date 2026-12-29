@@ -801,9 +801,15 @@ class PredictionJobService:
 
         except Exception as e:
             logger.exception(f"Prediction job {job_id} failed: {e}")
-            if created_artifact_key:
-                PredictionArtifactService.delete_model_artifact(created_artifact_key, expected_workspace_id=job.workspace_id)
+            # Always roll back FIRST so PostgreSQL exits any aborted transaction state
+            # before querying or deleting artifacts.
             db.rollback()
+            if created_artifact_key:
+                try:
+                    ws_id = job.__dict__.get("workspace_id")
+                    PredictionArtifactService.delete_model_artifact(created_artifact_key, expected_workspace_id=ws_id)
+                except Exception as cleanup_err:
+                    logger.warning(f"Failed to clean up artifact {created_artifact_key}: {cleanup_err}")
 
             # Atomic transition to FAILED: only if still in RUNNING status and owned by worker & execution token
             now_dt = datetime.now(timezone.utc)

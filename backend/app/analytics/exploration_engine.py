@@ -364,27 +364,9 @@ def execute_trend_query(df: pd.DataFrame, req: ExploreQueryRequest) -> Dict[str,
     if date_col not in df.columns:
         raise ValueError(f"Date column '{date_col}' not found in dataset.")
 
-    # Parse date series with intelligent dayfirst detection
-    # First attempt standard parsing; if <60% valid, retry with dayfirst=True
-    parsed_dates = pd.to_datetime(df[date_col], errors="coerce", dayfirst=False)
-    valid_ratio = parsed_dates.notna().sum() / max(len(df), 1)
-    if valid_ratio < 0.60:
-        alt_parsed = pd.to_datetime(df[date_col], errors="coerce", dayfirst=True)
-        alt_ratio = alt_parsed.notna().sum() / max(len(df), 1)
-        if alt_ratio > valid_ratio:
-            parsed_dates = alt_parsed
-            valid_ratio = alt_ratio
-    # If still poor, try explicit formats common for DD-MM-YYYY and MM/DD/YYYY
-    if valid_ratio < 0.60:
-        for fmt in ("%d-%m-%Y", "%m/%d/%Y", "%d/%m/%Y", "%Y/%m/%d"):
-            try:
-                attempt = pd.to_datetime(df[date_col], format=fmt, errors="coerce")
-                attempt_ratio = attempt.notna().sum() / max(len(df), 1)
-                if attempt_ratio > valid_ratio:
-                    parsed_dates = attempt
-                    valid_ratio = attempt_ratio
-            except Exception:
-                pass
+    # Parse date series using shared column-level date parser
+    from app.analytics.date_parser import parse_dates_smart
+    parsed_dates, _detected_fmt = parse_dates_smart(df[date_col])
     valid_mask = parsed_dates.notna()
 
     if metric_col and metric_col in df.columns:
@@ -968,18 +950,15 @@ def execute_distribution_query(df: pd.DataFrame, req: ExploreQueryRequest) -> Di
 
         outliers_count = int(((num_series < lower_whisker) | (num_series > upper_whisker)).sum())
 
-        # Dynamic Histogram Bins (8 - 20 bins)
+        # Dynamic Histogram Bins (8 - 20 bins) covering the FULL [col_min, col_max] range
+        # so bin counts always sum to 100% of non-missing numeric rows.
         bins_count = min(max(8, int(np.sqrt(n))), 20)
-        display_min = float(num_series.quantile(0.01))
-        display_max = float(num_series.quantile(0.99))
-        if display_min >= display_max:
-            display_min = col_min
-            display_max = col_max
+        display_min = col_min
+        display_max = col_max
         if display_min >= display_max:
             display_max = display_min + 1.0
 
-        clipped = num_series[(num_series >= display_min) & (num_series <= display_max)]
-        counts, edges = np.histogram(clipped, bins=bins_count, range=(display_min, display_max))
+        counts, edges = np.histogram(num_series, bins=bins_count, range=(display_min, display_max))
         total_hist = int(counts.sum()) if counts.sum() > 0 else 1
 
         cum = 0

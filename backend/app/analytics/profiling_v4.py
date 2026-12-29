@@ -117,52 +117,9 @@ def normalize_missing_values(
 
 
 # =============================================================================
-# 2. DATE PARSING HELPER (ISO, D/M/Y vs M/D/Y disambiguation, Epoch)
+# 2. DATE PARSING HELPER (delegates to shared column-level parser)
 # =============================================================================
-
-def parse_dates_smart(series: pd.Series) -> Tuple[pd.Series, Optional[str]]:
-    """
-    Attempts ISO, D/M/Y vs M/D/Y (disambiguated by value range), explicit formats,
-    and Unix epoch timestamps (seconds or milliseconds).
-    Returns (parsed_datetime_series, detected_format_label).
-    """
-    non_null = series.dropna()
-    if non_null.empty:
-        return pd.to_datetime(series, errors="coerce"), None
-
-    # Check numeric epoch timestamps only if column values are in plausible 1990-2040 epoch range
-    if pd.api.types.is_numeric_dtype(non_null):
-        s_min, s_max = float(non_null.min()), float(non_null.max())
-        if 631_152_000 <= s_min and s_max <= 2_524_608_000:  # seconds (1990-2050)
-            return pd.to_datetime(series, unit="s", errors="coerce"), "epoch_s"
-        if 631_152_000_000 <= s_min and s_max <= 2_524_608_000_000:  # ms
-            return pd.to_datetime(series, unit="ms", errors="coerce"), "epoch_ms"
-        return pd.Series(pd.NaT, index=series.index), None
-
-    str_s = non_null.astype(str).str.strip()
-    # Try ISO / explicit formats first
-    for fmt in INGESTION_CONFIG["date_formats"]:
-        try:
-            attempt = pd.to_datetime(str_s.head(80), format=fmt, errors="coerce")
-            if float(attempt.notna().mean()) >= 0.85:
-                full = pd.to_datetime(series.astype(str).str.strip(), format=fmt, errors="coerce")
-                return full, fmt
-        except Exception:
-            continue
-
-    # Disambiguate D/M/Y vs M/D/Y by checking if first component > 12 or second component > 12
-    p_mdy = pd.to_datetime(str_s.head(100), errors="coerce", dayfirst=False)
-    p_dmy = pd.to_datetime(str_s.head(100), errors="coerce", dayfirst=True)
-    r_mdy = float(p_mdy.notna().mean())
-    r_dmy = float(p_dmy.notna().mean())
-
-    use_dayfirst = r_dmy > r_mdy
-    best_ratio = max(r_mdy, r_dmy)
-    if best_ratio >= 0.75:
-        full = pd.to_datetime(series, errors="coerce", dayfirst=use_dayfirst)
-        return full, ("dayfirst" if use_dayfirst else "monthfirst")
-
-    return pd.Series(pd.NaT, index=series.index), None
+from app.analytics.date_parser import parse_dates_smart  # noqa: F401, E402
 
 
 # =============================================================================

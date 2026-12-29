@@ -366,16 +366,9 @@ def classify_column_semantics(series: pd.Series) -> Dict[str, Any]:
 
         if date_match_ratio >= 0.70:
             try:
-                # Try standard parsing first, then dayfirst=True for DD-MM-YYYY formats
-                parsed = pd.to_datetime(sample, errors="coerce", dayfirst=False)
-                parse_success_ratio = parsed.notna().sum() / len(sample)
-                if parse_success_ratio < 0.75:
-                    # Retry with dayfirst for DD-MM-YYYY style dates (e.g. 15-04-2023)
-                    alt_parsed = pd.to_datetime(sample, errors="coerce", dayfirst=True)
-                    alt_ratio = alt_parsed.notna().sum() / len(sample)
-                    if alt_ratio > parse_success_ratio:
-                        parsed = alt_parsed
-                        parse_success_ratio = alt_ratio
+                from app.analytics.date_parser import parse_dates_smart
+                parsed, _fmt = parse_dates_smart(non_null)
+                parse_success_ratio = parsed.notna().sum() / len(non_null)
                 if parse_success_ratio >= 0.75:
                     return {
                         "semantic_type": "datetime",
@@ -711,10 +704,12 @@ def profile_dataset(df: pd.DataFrame) -> dict:
                 mean_val = float(numeric.mean())
                 median_val = float(numeric.median())
                 std_val = float(numeric.std(ddof=1)) if len(numeric) > 1 else 0.0
+                sum_val = float(numeric.sum())
 
                 profile["statistics"] = {
                     "min": float(numeric.min()),
                     "max": float(numeric.max()),
+                    "sum": round(sum_val, 4) if not math.isnan(sum_val) else 0.0,
                     "mean": round(mean_val, 4) if not math.isnan(mean_val) else 0.0,
                     "median": round(median_val, 4) if not math.isnan(median_val) else 0.0,
                     "std": round(std_val, 4) if not math.isnan(std_val) else 0.0

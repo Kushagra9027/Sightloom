@@ -54,6 +54,64 @@ router = APIRouter(
 oauth2_scheme = HTTPBearer()
 
 
+def _get_token_version(user: User) -> int:
+    prefs = user._parsed_preferences()
+    try:
+        return int(prefs.get("token_version", 0))
+    except (TypeError, ValueError):
+        return 0
+
+
+def _bump_token_version(user: User, db: Session) -> int:
+    prefs = user._parsed_preferences()
+    new_ver = _get_token_version(user) + 1
+    prefs["token_version"] = new_ver
+    user.preferences_json = json.dumps(prefs)
+    db.add(user)
+    return new_ver
+
+
+def _is_jti_revoked(user: User, bucket: str, jti: Optional[str]) -> bool:
+    if not jti:
+        return False
+    prefs = user._parsed_preferences()
+    items = prefs.get(bucket, [])
+    return isinstance(items, list) and jti in items
+
+
+def _revoke_jti(user: User, bucket: str, jti: Optional[str], db: Session, max_keep: int = 50) -> None:
+    if not jti:
+        return
+    prefs = user._parsed_preferences()
+    items = list(prefs.get(bucket, [])) if isinstance(prefs.get(bucket), list) else []
+    if jti not in items:
+        items.append(jti)
+    prefs[bucket] = items[-max_keep:]
+    user.preferences_json = json.dumps(prefs)
+    db.add(user)
+
+
+def _send_password_reset_email(to_email: str, reset_token: str) -> None:
+    import smtplib
+    from email.message import EmailMessage
+
+    reset_url = f"{settings.OAUTH_REDIRECT_BASE_URL.rstrip('/')}/reset-password?token={reset_token}"
+    msg = EmailMessage()
+    msg["Subject"] = "Reset your Sightloom password"
+    msg["From"] = settings.SMTP_FROM_EMAIL or settings.SMTP_USER or "noreply@sightloom.app"
+    msg["To"] = to_email
+    msg.set_content(
+        f"Use the link below to reset your Sightloom password (valid for 15 minutes):\n\n{reset_url}\n\n"
+        "If you did not request this, you can safely ignore this email."
+    )
+    with smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT, timeout=10) as smtp:
+        if settings.SMTP_USE_TLS:
+            smtp.starttls()
+        if settings.SMTP_USER and settings.SMTP_PASSWORD:
+            smtp.login(settings.SMTP_USER, settings.SMTP_PASSWORD)
+        smtp.send_message(msg)
+
+
 def record_user_login(user_id: int, db: Session):
     """
     Records an authentic login event timestamp for the user in the database.
@@ -101,7 +159,8 @@ def register_user(
     new_user = User(
         name=user_data.name.strip(),
         email=email,
-        hashed_password=hash_password(user_data.password)
+        hashed_password=hash_password(user_data.password),
+        preferences_json=json.dumps({"email_verified": False, "token_version": 0})
     )
 
     db.add(new_user)
@@ -121,8 +180,8 @@ def register_user(
     # Record day 1 registration/login event
     record_user_login(new_user.id, db)
 
-    # Issue refresh session cookie (sets sightloom_refresh_token with datavyn_refresh_token backward compatibility)
-    refresh_token = create_refresh_token(new_user.id, remember_me=False)
+    # Issue refresh session cookie
+    refresh_token = create_refresh_token(new_user.id, remember_me=False, token_version=0)
     for cookie_name in ("sightloom_refresh_token", "datavyn_refresh_token"):
         response.set_cookie(
             key=cookie_name,
@@ -174,8 +233,9 @@ def login_user(
             detail="Account is inactive"
         )
 
-    access_token = create_access_token(user.id)
-    refresh_token = create_refresh_token(user.id, remember_me=login_data.remember_me)
+    token_ver = _get_token_version(user)
+    access_token = create_access_token(user.id, token_version=token_ver)
+    refresh_token = create_refresh_token(user.id, remember_me=login_data.remember_me, token_version=token_ver)
 
     # Record login event for streak tracking
     record_user_login(user.id, db)
@@ -226,6 +286,8 @@ def refresh_access_token(
             raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Invalid token type.")
 
         user_id = int(payload.get("sub"))
+        token_ver = int(payload.get("ver", 0))
+        token_jti = payload.get("jti")
     except (InvalidTokenError, ValueError, TypeError) as e:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
@@ -239,11 +301,21 @@ def refresh_access_token(
             detail="User account inactive or not found."
         )
 
-    new_access_token = create_access_token(user.id)
+    current_ver = _get_token_version(user)
+    if token_ver != current_ver or _is_jti_revoked(user, "revoked_refresh_jtis", token_jti):
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail="Refresh session has been revoked."
+        )
+
+    # Rotate & revoke previous refresh token JTI
+    _revoke_jti(user, "revoked_refresh_jtis", token_jti, db)
+    db.commit()
+
+    new_access_token = create_access_token(user.id, token_version=current_ver)
     # Record active session login event
     record_user_login(user.id, db)
-    # Rotate refresh token (sets sightloom_refresh_token with datavyn_refresh_token compatibility)
-    new_refresh_token = create_refresh_token(user.id, remember_me=False)
+    new_refresh_token = create_refresh_token(user.id, remember_me=False, token_version=current_ver)
     for cookie_name in ("sightloom_refresh_token", "datavyn_refresh_token"):
         response.set_cookie(
             key=cookie_name,
@@ -263,8 +335,30 @@ def refresh_access_token(
 
 
 @router.post("/logout")
-def logout_user(response: Response):
-    """Clears the HttpOnly refresh token cookie to securely terminate the session."""
+def logout_user(
+    request: Request,
+    response: Response,
+    db: Session = Depends(get_db)
+):
+    """Revokes the refresh token JTI server-side and clears session cookies."""
+    refresh_token = request.cookies.get("sightloom_refresh_token") or request.cookies.get("datavyn_refresh_token")
+    if refresh_token:
+        try:
+            payload = jwt.decode(
+                refresh_token,
+                settings.SECRET_KEY,
+                algorithms=[settings.ALGORITHM]
+            )
+            if payload.get("type") == "refresh":
+                uid = int(payload.get("sub"))
+                jti = payload.get("jti")
+                user = db.get(User, uid)
+                if user and jti:
+                    _revoke_jti(user, "revoked_refresh_jtis", jti, db)
+                    db.commit()
+        except Exception:
+            db.rollback()
+
     response.delete_cookie(key="sightloom_refresh_token", path="/auth")
     response.delete_cookie(key="datavyn_refresh_token", path="/auth")
     return {"message": "Session terminated successfully."}
@@ -289,12 +383,25 @@ def forgot_password(
     Guarantees no user enumeration leak by returning identical success confirmation.
     """
     email = str(req.email).lower().strip()
+    if not settings.SMTP_HOST:
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail="Password reset email delivery is not configured on this server."
+        )
+
     user = db.scalar(select(User).where(User.email == email))
 
     if user and user.is_active:
-        token = create_password_reset_token(user.email)
-        logger.info(f"Password reset requested for verified account [{email}]. Reset token generated.")
-        # In production, dispatch email via SMTP/SendGrid. In development/testing, token is safe.
+        token = create_password_reset_token(user.email, token_version=_get_token_version(user))
+        try:
+            _send_password_reset_email(user.email, token)
+            logger.info(f"Password reset email sent for account [{email}].")
+        except Exception as exc:
+            logger.error(f"Failed to send password reset email: {exc}")
+            raise HTTPException(
+                status_code=status.HTTP_502_BAD_GATEWAY,
+                detail="Unable to send password reset email right now."
+            )
 
     return {
         "message": "If an account exists with this email address, password reset instructions have been dispatched.",
@@ -327,9 +434,11 @@ def reset_password(
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid token type for password reset.")
 
         email = payload.get("sub")
+        reset_jti = payload.get("jti")
+        token_ver = int(payload.get("ver", 0))
         if not email:
             raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid reset payload.")
-    except (InvalidTokenError, ValueError) as e:
+    except (InvalidTokenError, ValueError, TypeError) as e:
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail=f"Password reset token has expired or is invalid: {e}"
@@ -342,7 +451,15 @@ def reset_password(
             detail="Account associated with reset token no longer exists."
         )
 
+    if token_ver != _get_token_version(user) or _is_jti_revoked(user, "used_reset_jtis", reset_jti):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Password reset token has already been used or invalidated."
+        )
+
     user.hashed_password = hash_password(req.new_password)
+    _revoke_jti(user, "used_reset_jtis", reset_jti, db)
+    _bump_token_version(user, db)
     db.commit()
     logger.info(f"Password successfully reset for user [{user.email}].")
 
@@ -371,7 +488,7 @@ def get_oauth_providers():
 
 
 @router.get("/oauth/{provider}/authorize")
-def get_oauth_authorization_url(provider: str):
+def get_oauth_authorization_url(provider: str, response: Response):
     """
     Generates OAuth authorization URL with cryptographically signed state token.
     Validates provider configuration upfront.
@@ -404,6 +521,15 @@ def get_oauth_authorization_url(provider: str):
         "exp": datetime.now(timezone.utc) + timedelta(minutes=10)
     }
     state = jwt.encode(state_payload, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
+    response.set_cookie(
+        key="sightloom_oauth_state",
+        value=nonce,
+        httponly=True,
+        secure=(settings.ENVIRONMENT.lower() == "production"),
+        samesite="lax",
+        max_age=600,
+        path="/auth"
+    )
 
     if provider_clean == "google":
         params = {
@@ -449,6 +575,7 @@ def get_oauth_authorization_url(provider: str):
 async def oauth_callback(
     provider: str,
     callback_data: OAuthCallbackRequest,
+    request: Request,
     response: Response,
     db: Session = Depends(get_db)
 ):
@@ -478,7 +605,7 @@ async def oauth_callback(
             detail="Missing authorization code or state token in OAuth callback request."
         )
 
-    # 1. Cryptographic validation of OAuth state token
+    # 1. Cryptographic validation of OAuth state token + browser cookie binding
     try:
         state_payload = jwt.decode(
             callback_data.state,
@@ -493,6 +620,16 @@ async def oauth_callback(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Invalid OAuth state parameter or provider mismatch."
             )
+        expected_nonce = state_payload.get("nonce") or ""
+        cookie_nonce = request.cookies.get("sightloom_oauth_state") or ""
+        response.delete_cookie(key="sightloom_oauth_state", path="/auth")
+        if not expected_nonce or not cookie_nonce or not secrets.compare_digest(expected_nonce, cookie_nonce):
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail="OAuth state does not match this browser session. Please try signing in again."
+            )
+    except HTTPException:
+        raise
     except (InvalidTokenError, ValueError, TypeError) as err:
         logger.warning(f"OAuth state parameter validation failed for {provider_clean}: {err}")
         raise HTTPException(
@@ -672,6 +809,13 @@ async def oauth_callback(
                 status_code=status.HTTP_403_FORBIDDEN,
                 detail="Account is inactive."
             )
+        # Prevent pre-registration capture: refuse automatic OAuth link to unverified password accounts
+        prefs = user._parsed_preferences()
+        if prefs.get("email_verified") is False:
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail="An unverified password account already exists for this email. Verify your email or sign in with your password."
+            )
         logger.info(f"OAuth sign-in successful for existing user [{clean_email}] via [{provider_clean}].")
     else:
         # Safely create new user with secure unguessable random password
@@ -679,7 +823,8 @@ async def oauth_callback(
             name=str(name).strip()[:100] or "User",
             email=clean_email,
             hashed_password=hash_password(secrets.token_urlsafe(32)),
-            is_active=True
+            is_active=True,
+            preferences_json=json.dumps({"email_verified": True, "token_version": 0})
         )
         db.add(user)
         db.commit()
@@ -708,8 +853,9 @@ async def oauth_callback(
             db.refresh(user)
 
     # 4. Issue Sightloom JWT and HttpOnly refresh cookies
-    access_token = create_access_token(user.id)
-    refresh_token = create_refresh_token(user.id, remember_me=True)
+    token_ver = _get_token_version(user)
+    access_token = create_access_token(user.id, token_version=token_ver)
+    refresh_token = create_refresh_token(user.id, remember_me=True, token_version=token_ver)
     # Record OAuth login event
     record_user_login(user.id, db)
 
@@ -751,12 +897,16 @@ def get_current_user(
             algorithms=[settings.ALGORITHM]
         )
 
-        user_id = payload.get("sub")
+        # Strictly require access tokens (never accept refresh or password_reset tokens)
+        if payload.get("type") != "access":
+            raise credentials_exception
 
+        user_id = payload.get("sub")
         if user_id is None:
             raise credentials_exception
 
         user_id = int(user_id)
+        token_ver = int(payload.get("ver", 0))
 
     except (InvalidTokenError, ValueError, TypeError):
         raise credentials_exception
@@ -764,6 +914,9 @@ def get_current_user(
     user = db.get(User, user_id)
 
     if user is None or not user.is_active:
+        raise credentials_exception
+
+    if token_ver != _get_token_version(user):
         raise credentials_exception
 
     return user
@@ -999,4 +1152,61 @@ def delete_my_avatar(
         db.commit()
         db.refresh(current_user)
     return current_user
+
+
+@router.put("/profile", response_model=UserResponse, summary="Update user display name")
+def update_my_profile(
+    payload: dict,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    name = str(payload.get("name") or "").strip()
+    if not name or len(name) > 120:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Display name must be between 1 and 120 characters."
+        )
+    current_user.name = name
+    db.add(current_user)
+    db.commit()
+    db.refresh(current_user)
+    return current_user
+
+
+@router.post("/change-password", status_code=status.HTTP_200_OK, summary="Change current password and invalidate old sessions")
+def change_my_password(
+    payload: dict,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    current_pw = str(payload.get("current_password") or "")
+    new_pw = str(payload.get("new_password") or "")
+    if not current_user.password_hash or not verify_password(current_pw, current_user.password_hash):
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="Current password is incorrect."
+        )
+    if len(new_pw) < 8:
+        raise HTTPException(
+            status_code=status.HTTP_400_BAD_REQUEST,
+            detail="New password must be at least 8 characters long."
+        )
+    current_user.password_hash = hash_password(new_pw)
+    _bump_token_version(current_user, db)
+    db.add(current_user)
+    db.commit()
+    return {"status": "success", "message": "Password updated. Other sessions have been signed out."}
+
+
+@router.delete("/me", status_code=status.HTTP_200_OK, summary="Delete current user account")
+def delete_my_account(
+    response: Response,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    db.delete(current_user)
+    db.commit()
+    response.delete_cookie("sightloom_refresh_token", path="/")
+    response.delete_cookie("datavyn_refresh_token", path="/")
+    return {"status": "deleted"}
 

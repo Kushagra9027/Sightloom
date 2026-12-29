@@ -32,6 +32,31 @@ def apply_safe_filters(df: pd.DataFrame, plan: StructuredQueryPlan) -> pd.DataFr
         series = filtered_df[col]
 
         try:
+            # Date-string comparison using shared column-level date parser
+            if (
+                isinstance(val, str)
+                and len(val) >= 10
+                and val[4:5] == "-"
+                and val[7:8] == "-"
+                and op in (FilterOperator.GTE, ">=", FilterOperator.LTE, "<=", FilterOperator.GT, ">", FilterOperator.LT, "<", FilterOperator.EQ, "==")
+            ):
+                from app.analytics.date_parser import parse_dates_smart
+                dt_series, _fmt = parse_dates_smart(series)
+                target_dt = pd.Timestamp(val)
+                if op in (FilterOperator.GTE, ">="):
+                    filtered_df = filtered_df[dt_series >= target_dt]
+                elif op in (FilterOperator.LTE, "<="):
+                    # Include full end day if no time component was supplied
+                    end_dt = target_dt + pd.Timedelta(days=1) - pd.Timedelta(microseconds=1) if len(val) == 10 else target_dt
+                    filtered_df = filtered_df[dt_series <= end_dt]
+                elif op in (FilterOperator.GT, ">"):
+                    filtered_df = filtered_df[dt_series > target_dt]
+                elif op in (FilterOperator.LT, "<"):
+                    filtered_df = filtered_df[dt_series < target_dt]
+                elif op in (FilterOperator.EQ, "=="):
+                    filtered_df = filtered_df[dt_series.dt.date == target_dt.date()]
+                continue
+
             if op in (FilterOperator.EQ, "=="):
                 # Try numeric comparison if series is numeric
                 if pd.api.types.is_numeric_dtype(series):

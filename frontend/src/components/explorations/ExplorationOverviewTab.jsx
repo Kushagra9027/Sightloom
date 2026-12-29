@@ -195,6 +195,7 @@ export default function ExplorationOverviewTab({
         setHeroTrendLoading(true);
 
         const targetMetric = heroMetric || primaryMetricCol;
+        const heroAggregation = primaryDateCol ? (defaults?.aggregation || "mean") : (targetMetric ? "sum" : "count");
 
         if (primaryDateCol && targetMetric) {
             queryDatasetExploration(datasetId, {
@@ -202,7 +203,7 @@ export default function ExplorationOverviewTab({
                 x_column: primaryDateCol,
                 metric_column: targetMetric,
                 time_granularity: heroGranularity,
-                aggregation: "mean",
+                aggregation: heroAggregation,
                 filters: activeFilters
             })
                 .then((res) => {
@@ -238,7 +239,7 @@ export default function ExplorationOverviewTab({
         }
 
         return () => { isMounted = false; };
-    }, [datasetId, primaryDateCol, heroMetric, primaryMetricCol, heroGranularity, primaryCategoryCol, activeFilters]);
+    }, [datasetId, primaryDateCol, heroMetric, primaryMetricCol, heroGranularity, primaryCategoryCol, activeFilters, defaults?.aggregation]);
 
     // -------------------------------------------------------------------------
     // 2. Fetch Category Composition (Donut) - On non-duplicated dimension
@@ -350,6 +351,10 @@ export default function ExplorationOverviewTab({
         if (kpiMeasure) {
             const pCol = columns.find((c) => c.column === kpiMeasure);
             const stats = pCol?.statistics;
+            const isIntCol = String(pCol?.data_type || "").toLowerCase().includes("int");
+            const rawSum = stats?.sum != null
+                ? stats.sum
+                : (stats?.mean != null ? stats.mean * totalRows : null);
             const metricVal =
                 kpiAgg === "median"
                     ? stats?.median
@@ -357,8 +362,8 @@ export default function ExplorationOverviewTab({
                         ? stats?.min
                         : kpiAgg === "max"
                             ? stats?.max
-                            : kpiAgg === "sum" && stats?.mean != null
-                                ? stats.mean * totalRows
+                            : kpiAgg === "sum" && rawSum != null
+                                ? (isIntCol ? Math.round(rawSum) : Number(rawSum.toFixed(2)))
                                 : stats?.mean;
             const labelName = displayNames[kpiMeasure] || kpiMeasure;
             const aggLabel = kpiAgg.charAt(0).toUpperCase() + kpiAgg.slice(1);

@@ -170,9 +170,15 @@ export default function DistributionsTab({
     const isBoolean = resolvedFeatureType === "boolean";
     const isEmpty = resolvedFeatureType === "empty";
 
-    // Summary statistics from backend or fallback
+    // Summary statistics from backend or fallback (unwrap nested .statistics object)
     const summaryStats = useMemo(() => {
-        return distResponse?.summary || activeEdaDist || activeColProfile?.statistics || {};
+        return (
+            distResponse?.summary?.statistics ||
+            distResponse?.summary ||
+            activeEdaDist?.statistics ||
+            activeColProfile?.statistics ||
+            {}
+        );
     }, [distResponse, activeEdaDist, activeColProfile]);
 
     // Formatted and prepared numerical histogram data

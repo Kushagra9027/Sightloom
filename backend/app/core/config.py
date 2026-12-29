@@ -6,15 +6,22 @@ from pydantic_settings import BaseSettings, SettingsConfigDict
 
 logger = logging.getLogger(__name__)
 
-DEFAULT_INSECURE_SECRET = "7_gSBPBTO2N36wGTALkIT-Idto2Q6pEhM01pvcEl3PFrBu21G8kw18YDiyvuoQ32"
-
 
 class Settings(BaseSettings):
     # Core Database & Security
     DATABASE_URL: str = "postgresql+psycopg://postgres:6789@localhost:5432/datavyn_db"
-    SECRET_KEY: str = DEFAULT_INSECURE_SECRET
+    SECRET_KEY: str = ""
     ALGORITHM: str = "HS256"
-    ACCESS_TOKEN_EXPIRE_MINUTES: int = 60 * 24  # 24 hours for SaaS usability
+    ACCESS_TOKEN_EXPIRE_MINUTES: int = 15  # Short-lived access token; refresh cookie restores sessions
+    TRUSTED_PROXY_IPS: List[str] = []
+
+    # Optional SMTP Email Configuration (for password reset & verification emails)
+    SMTP_HOST: Optional[str] = None
+    SMTP_PORT: int = 587
+    SMTP_USER: Optional[str] = None
+    SMTP_PASSWORD: Optional[str] = None
+    SMTP_FROM_EMAIL: Optional[str] = None
+    SMTP_USE_TLS: bool = True
 
     # Cryptographic Model Artifact Signing & Rotation
     ARTIFACT_SIGNING_KEY: Optional[str] = None
@@ -140,16 +147,26 @@ class Settings(BaseSettings):
                 keys.append((f"prev_{idx}", prev.encode("utf-8")))
         return keys
 
+    def model_post_init(self, __context) -> None:
+        self.validate_security()
+
     def validate_security(self) -> None:
-        """Enforces security checks for commercial deployment."""
-        if self.ENVIRONMENT.lower() == "production":
-            if self.SECRET_KEY == DEFAULT_INSECURE_SECRET:
-                raise ValueError(
-                    "CRITICAL SECURITY HAZARD: Default development SECRET_KEY detected in production environment! "
-                    "Set a cryptographically strong SECRET_KEY in your production environment variables."
-                )
-            if self.DEBUG:
-                logger.warning("Production deployment has DEBUG=True. Disabling debug mode recommended.")
+        """Enforces strong SECRET_KEY in all environments."""
+        key = (self.SECRET_KEY or "").strip()
+        known_insecure = {
+            "",
+            "7_gSBPBTO2N36wGTALkIT-Idto2Q6pEhM01pvcEl3PFrBu21G8kw18YDiyvuoQ32",
+            "sightloom_super_secret_jwt_key_production_2026",
+            "changeme",
+            "secret",
+        }
+        if key in known_insecure or len(key) < 32:
+            raise ValueError(
+                "CRITICAL SECURITY ERROR: Missing, default, or weak SECRET_KEY. "
+                "Set a cryptographically random SECRET_KEY (>= 32 characters) in your environment or backend/.env."
+            )
+        if self.ENVIRONMENT.lower() == "production" and self.DEBUG:
+            logger.warning("Production deployment has DEBUG=True. Disabling debug mode recommended.")
 
 
 settings = Settings()

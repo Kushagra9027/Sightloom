@@ -1,17 +1,35 @@
-import React from "react";
+import React, { Suspense, lazy } from "react";
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
 import { ThemeProvider } from "./context/ThemeContext";
 import { PaletteProvider } from "./context/PaletteContext";
 import { AuthProvider } from "./context/AuthContext";
-import LoginPage from "./pages/LoginPage";
-import SignupPage from "./pages/SignupPage";
-import ForgotPasswordPage from "./pages/ForgotPasswordPage";
-import ResetPasswordPage from "./pages/ResetPasswordPage";
-import OAuthCallbackPage from "./pages/OAuthCallbackPage";
-import Dashboard from "./pages/Dashboard";
-import LandingPage from "./pages/LandingPage";
-import DevComponentsPage from "./pages/DevComponentsPage";
-import DevDesignPage from "./pages/DevDesignPage";
+import ProtectedRoute from "./components/auth/ProtectedRoute";
+import SightloomLogo from "./components/common/SightloomLogo";
+
+// Route-level code splitting for fast initial bundle
+const LoginPage = lazy(() => import("./pages/LoginPage"));
+const SignupPage = lazy(() => import("./pages/SignupPage"));
+const ForgotPasswordPage = lazy(() => import("./pages/ForgotPasswordPage"));
+const ResetPasswordPage = lazy(() => import("./pages/ResetPasswordPage"));
+const OAuthCallbackPage = lazy(() => import("./pages/OAuthCallbackPage"));
+const Dashboard = lazy(() => import("./pages/Dashboard"));
+const LandingPage = lazy(() => import("./pages/LandingPage"));
+const NotFoundPage = lazy(() => import("./pages/NotFoundPage"));
+const DevComponentsPage = lazy(() => import("./pages/DevComponentsPage"));
+const DevDesignPage = lazy(() => import("./pages/DevDesignPage"));
+
+function PageFallback() {
+    return (
+        <div className="min-h-screen w-full flex flex-col items-center justify-center bg-white dark:bg-[#0B0C0E] transition-colors duration-200">
+            <div className="animate-pulse flex flex-col items-center gap-4">
+                <SightloomLogo size="large" />
+                <p className="text-xs text-neutral-400 dark:text-neutral-500 font-mono tracking-wider uppercase">
+                    Loading Sightloom...
+                </p>
+            </div>
+        </div>
+    );
+}
 
 function OAuthRedirectInterceptor({ children }) {
     const location = useLocation();
@@ -31,32 +49,52 @@ export default function App() {
         <ThemeProvider>
             <PaletteProvider>
                 <AuthProvider>
-                <BrowserRouter>
-                    <OAuthRedirectInterceptor>
-                        <Routes>
-                            {/* Authentication Routes */}
-                            <Route path="/login" element={<LoginPage />} />
-                            <Route path="/signup" element={<SignupPage />} />
-                            <Route path="/forgot-password" element={<ForgotPasswordPage />} />
-                            <Route path="/reset-password" element={<ResetPasswordPage />} />
-                            <Route path="/oauth/callback/:provider" element={<OAuthCallbackPage />} />
-                            <Route path="/oauth/callback" element={<OAuthCallbackPage />} />
+                    <BrowserRouter>
+                        <OAuthRedirectInterceptor>
+                            <Suspense fallback={<PageFallback />}>
+                                <Routes>
+                                    {/* Authentication Routes */}
+                                    <Route path="/login" element={<LoginPage />} />
+                                    <Route path="/signup" element={<SignupPage />} />
+                                    <Route path="/forgot-password" element={<ForgotPasswordPage />} />
+                                    <Route path="/reset-password" element={<ResetPasswordPage />} />
+                                    <Route path="/oauth/callback/:provider" element={<OAuthCallbackPage />} />
+                                    <Route path="/oauth/callback" element={<OAuthCallbackPage />} />
 
-                            {/* Public Landing Page */}
-                            <Route path="/" element={<LandingPage />} />
-                            <Route path="/landing" element={<LandingPage />} />
+                                    {/* Public Landing Page */}
+                                    <Route path="/" element={<LandingPage />} />
+                                    <Route path="/landing" element={<LandingPage />} />
 
-                            {/* Core Application Workspace Routes */}
-                            <Route path="/dashboard" element={<Dashboard />} />
-                            <Route path="/app" element={<Dashboard />} />
-                            <Route path="/dev/components" element={<DevComponentsPage />} />
-                            <Route path="/dev/design" element={<DevDesignPage />} />
+                                    {/* Protected Application Workspace Routes */}
+                                    <Route
+                                        path="/dashboard"
+                                        element={
+                                            <ProtectedRoute>
+                                                <Dashboard />
+                                            </ProtectedRoute>
+                                        }
+                                    />
+                                    <Route
+                                        path="/app/*"
+                                        element={
+                                            <ProtectedRoute>
+                                                <Dashboard />
+                                            </ProtectedRoute>
+                                        }
+                                    />
+                                    {import.meta.env.DEV && (
+                                        <>
+                                            <Route path="/dev/components" element={<DevComponentsPage />} />
+                                            <Route path="/dev/design" element={<DevDesignPage />} />
+                                        </>
+                                    )}
 
-                            {/* Fallback to Root */}
-                            <Route path="*" element={<Navigate to="/" replace />} />
-                        </Routes>
-                    </OAuthRedirectInterceptor>
-                </BrowserRouter>
+                                    {/* Branded 404 Page */}
+                                    <Route path="*" element={<NotFoundPage />} />
+                                </Routes>
+                            </Suspense>
+                        </OAuthRedirectInterceptor>
+                    </BrowserRouter>
                 </AuthProvider>
             </PaletteProvider>
         </ThemeProvider>

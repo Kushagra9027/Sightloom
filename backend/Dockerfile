@@ -28,24 +28,24 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 
 # Create dedicated non-root user and persistent directories
-RUN groupadd -r datavyn && useradd -r -g datavyn -d /home/datavyn -s /bin/bash datavyn && \
-    mkdir -p /app/storage/datasets /home/datavyn && \
-    chown -R datavyn:datavyn /app /home/datavyn
+RUN groupadd -r sightloom && useradd -r -g sightloom -d /home/sightloom -s /bin/bash sightloom && \
+    mkdir -p /app/storage/datasets /home/sightloom && \
+    chown -R sightloom:sightloom /app /home/sightloom
 
 # Copy Python packages from builder
-COPY --from=builder /root/.local /home/datavyn/.local
-ENV PATH=/home/datavyn/.local/bin:$PATH
+COPY --from=builder /root/.local /home/sightloom/.local
+ENV PATH=/home/sightloom/.local/bin:$PATH
 ENV PYTHONPATH=/app
 ENV PYTHONUNBUFFERED=1
 
 # Copy backend application source
-COPY --chown=datavyn:datavyn . /app
+COPY --chown=sightloom:sightloom . /app
 
-USER datavyn
+USER sightloom
 
 EXPOSE 8000
 
 HEALTHCHECK --interval=30s --timeout=5s --start-period=10s --retries=3 \
-    CMD curl -f http://localhost:8000/docs || exit 1
+    CMD curl -f http://localhost:8000/health/ready || exit 1
 
 CMD ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "2"]

@@ -305,19 +305,38 @@ def _decode_bytes(raw_bytes: bytes) -> Tuple[str, str, bool, bool]:
 def _detect_decimal_and_thousands(sample_rows: List[List[str]]) -> Tuple[str, Optional[str]]:
     """
     Infers decimal separator ('.' vs ',') and thousands separator.
-    For example, '1.234,56' or '12,34' across many numeric-looking cells indicates decimal=','.
+    Supports US ('1,200', '1,234,567.89'), Indian ('1,23,456', '12,34,567.89'),
+    and European ('1.234,56', '12,34') number formats without confusing US
+    thousands separators like '1,200' for decimal commas.
     """
-    comma_dec_hits = 0
-    dot_dec_hits = 0
-    for row in sample_rows[1:35]:
+    eu_hits = 0          # e.g. '1.234,56' or '12,34' (1-2 decimals, NOT 3-digit grouping)
+    us_in_hits = 0       # e.g. '1,200', '1,234,567.89', '1,23,456'
+
+    re_eu_full = re.compile(r"^[+-]?\d{1,3}(\.\d{3})+,\d{1,4}$")
+    re_eu_simple = re.compile(r"^[+-]?\d+,\d{1,2}$")
+    re_us_with_dec = re.compile(r"^[+-]?\d{1,3}(,\d{3})+\.\d{1,4}$")
+    re_us_group_int = re.compile(r"^[+-]?\d{1,3}(,\d{3})+$")
+    re_in_group = re.compile(r"^[+-]?\d{1,2}(,\d{2})*,\d{3}(\.\d{1,4})?$")
+    re_dot_dec = re.compile(r"^[+-]?\d+\.\d{1,4}$")
+
+    for row in sample_rows[1:60]:
         for cell in row:
             s = cell.strip()
-            if re.match(r"^[+-]?\d{1,3}(\.\d{3})+,\d{1,4}$", s) or re.match(r"^[+-]?\d+,\d{1,4}$", s):
-                comma_dec_hits += 1
-            elif re.match(r"^[+-]?\d{1,3}(,\d{3})+\.\d{1,4}$", s) or re.match(r"^[+-]?\d+\.\d{1,4}$", s):
-                dot_dec_hits += 1
+            if not s:
+                continue
+            if re_eu_full.match(s):
+                eu_hits += 2
+            elif re_us_with_dec.match(s) or re_in_group.match(s):
+                us_in_hits += 2
+            elif re_us_group_int.match(s):
+                # '1,200' is standard thousands grouping unless contradicted by strong EU evidence
+                us_in_hits += 1
+            elif re_eu_simple.match(s):
+                eu_hits += 1
+            elif re_dot_dec.match(s):
+                us_in_hits += 1
 
-    if comma_dec_hits > dot_dec_hits and comma_dec_hits >= 3:
+    if eu_hits > us_in_hits and eu_hits >= 3:
         return ",", "."
     return ".", ","
 
@@ -442,13 +461,34 @@ def _read_delimited_robust(
 
     df = pd.DataFrame(data_rows, columns=headers)
 
-    # If European comma-decimal was detected, normalize numeric-looking strings
+    # Normalize formatted numeric strings (US '1,200', Indian '1,23,456', European '1.234,56')
+    re_eu_col = re.compile(r"^[+-]?\d{1,3}(\.\d{3})+,\d+$|^[+-]?\d+,\d{1,2}$")
+    re_us_in_col = re.compile(
+        r"^[+-]?\d{1,3}(,\d{3})+(\.\d+)?$|^[+-]?\d{1,2}(,\d{2})*,\d{3}(\.\d+)?$"
+    )
     if dialect["decimal"] == ",":
         for col in df.columns:
             s = df[col].astype(str).str.strip()
-            looks_eu = s.str.match(r"^[+-]?\d{1,3}(\.\d{3})*,\d+$|^[+-]?\d+,\d+$")
-            if looks_eu.sum() >= max(2, int(len(df) * 0.5)):
+            non_empty = s[s != ""]
+            if len(non_empty) == 0:
+                continue
+            looks_eu = non_empty.str.match(re_eu_col)
+            if looks_eu.sum() >= max(2, int(len(non_empty) * 0.5)):
                 df[col] = s.str.replace(".", "", regex=False).str.replace(",", ".", regex=False)
+    else:
+        for col in df.columns:
+            s = df[col].astype(str).str.strip()
+            non_empty = s[s != ""]
+            if len(non_empty) == 0:
+                continue
+            # Only strip commas when cells match valid US/Indian grouping (never corrupt text lists)
+            looks_grouped = non_empty.str.match(re_us_in_col)
+            if looks_grouped.sum() >= 1 and (
+                non_empty.str.replace(",", "", regex=False).map(
+                    lambda v: bool(re.match(r"^[+-]?\d+(\.\d+)?$", v))
+                ).all()
+            ):
+                df[col] = s.str.replace(",", "", regex=False)
 
     # Restore native numeric dtypes where 100% of non-empty cells are clean numbers without leading zeros
     for col in df.columns:

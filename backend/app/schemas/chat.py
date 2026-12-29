@@ -1,7 +1,7 @@
 import datetime
 from enum import Enum
 from typing import Any, Dict, List, Optional
-from pydantic import BaseModel, Field, ConfigDict, computed_field
+from pydantic import BaseModel, Field, ConfigDict, computed_field, model_validator
 
 
 class AnalyticalOperation(str, Enum):
@@ -271,6 +271,13 @@ class SendMessageRequest(BaseModel):
     content: Optional[str] = Field(None, min_length=1, max_length=1000, description="Natural language question")
     question: Optional[str] = Field(None, min_length=1, max_length=1000, description="Alternative field for question")
     message: Optional[str] = Field(None, min_length=1, max_length=1000, description="Alternative field for message")
+
+    @model_validator(mode="after")
+    def ensure_non_empty_text(self) -> "SendMessageRequest":
+        text = self.content or self.question or self.message
+        if not text or not text.strip():
+            raise ValueError("Message content or question cannot be empty.")
+        return self
 
     def get_text(self) -> str:
         text = self.content or self.question or self.message

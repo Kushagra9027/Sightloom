@@ -1,7 +1,7 @@
 import json
 import logging
 import re
-from typing import Any, Dict, List, Optional
+from typing import Any, Dict, List, Optional, Tuple
 from sqlalchemy.orm import Session
 
 from app.analytics.assistant.assistant_utils import disarm_prompt_injections
@@ -102,6 +102,63 @@ def extract_json_from_text(text: str) -> Optional[Dict[str, Any]]:
             pass
 
     return None
+
+
+_MONTH_MAP = {
+    "january": 1, "jan": 1, "february": 2, "feb": 2, "march": 3, "mar": 3,
+    "april": 4, "apr": 4, "may": 5, "june": 6, "jun": 6,
+    "july": 7, "jul": 7, "august": 8, "aug": 8, "september": 9, "sep": 9, "sept": 9,
+    "october": 10, "oct": 10, "november": 11, "nov": 11, "december": 12, "dec": 12,
+}
+
+
+def _extract_date_filters(q_lower: str, date_cols: List[str]) -> Tuple[List[QueryFilter], Optional[str]]:
+    """Extracts deterministic ISO date-range filters from natural-language questions.
+
+    Returns ``(filters, unsupported_reason)``. If the user mentions a month/year/range
+    and there is no date column, returns an explicit unsupported reason so we never
+    silently return unfiltered totals.
+    """
+    import calendar
+
+    range_match = re.search(
+        r"\bbetween\s+(\d{4}-\d{2}-\d{2})\s+and\s+(\d{4}-\d{2}-\d{2})\b", q_lower
+    )
+    if range_match:
+        if not date_cols:
+            return [], "A date range filter was requested, but this dataset has no detected date column."
+        t_col = find_matching_column(date_cols, q_lower) or date_cols[0]
+        return [
+            QueryFilter(column=t_col, operator=FilterOperator.GTE, value=range_match.group(1)),
+            QueryFilter(column=t_col, operator=FilterOperator.LTE, value=range_match.group(2)),
+        ], None
+
+    month_pattern = "|".join(_MONTH_MAP.keys())
+    my_match = re.search(rf"\b({month_pattern})\s+(\d{{4}})\b", q_lower)
+    if my_match:
+        if not date_cols:
+            return [], "A month/year filter was requested, but this dataset has no detected date column."
+        month_num = _MONTH_MAP[my_match.group(1)]
+        year_num = int(my_match.group(2))
+        last_day = calendar.monthrange(year_num, month_num)[1]
+        t_col = find_matching_column(date_cols, q_lower) or date_cols[0]
+        return [
+            QueryFilter(column=t_col, operator=FilterOperator.GTE, value=f"{year_num:04d}-{month_num:02d}-01"),
+            QueryFilter(column=t_col, operator=FilterOperator.LTE, value=f"{year_num:04d}-{month_num:02d}-{last_day:02d}"),
+        ], None
+
+    yr_match = re.search(r"\b(?:in|for|during|of)\s+(19\d{2}|20\d{2})\b", q_lower)
+    if yr_match:
+        if not date_cols:
+            return [], "A year filter was requested, but this dataset has no detected date column."
+        year_num = int(yr_match.group(1))
+        t_col = find_matching_column(date_cols, q_lower) or date_cols[0]
+        return [
+            QueryFilter(column=t_col, operator=FilterOperator.GTE, value=f"{year_num:04d}-01-01"),
+            QueryFilter(column=t_col, operator=FilterOperator.LTE, value=f"{year_num:04d}-12-31"),
+        ], None
+
+    return [], None
 
 
 def find_matching_column(candidate_cols: List[str], text: str) -> Optional[str]:
@@ -543,6 +600,13 @@ def generate_heuristic_plan(
     # Average / Mean
     if re.search(r"\b(average|mean|avg)\b", q_lower):
         target = find_matching_column(num_cols, q_lower) or default_num
+        date_filters, date_err = _extract_date_filters(q_lower, date_cols)
+        if date_err:
+            return StructuredQueryPlan(
+                operation=AnalyticalOperation.UNSUPPORTED,
+                unsupported_reason=date_err,
+                confidence=0.95
+            )
 
         # Check for grouping
         group_col = find_matching_column(cat_cols, q_lower)
@@ -554,17 +618,26 @@ def generate_heuristic_plan(
                 target_column=target,
                 group_by=group,
                 aggregation=AggregationFunction.MEAN,
+                filters=date_filters,
                 confidence=0.8
             )
         return StructuredQueryPlan(
             operation=AnalyticalOperation.MEAN,
             target_column=target,
+            filters=date_filters,
             confidence=0.85
         )
 
     # Total / Sum
     if re.search(r"\b(total|sum|aggregate)\b", q_lower):
         target = find_matching_column(num_cols, q_lower) or default_num
+        date_filters, date_err = _extract_date_filters(q_lower, date_cols)
+        if date_err:
+            return StructuredQueryPlan(
+                operation=AnalyticalOperation.UNSUPPORTED,
+                unsupported_reason=date_err,
+                confidence=0.95
+            )
 
         # Check for grouping
         group_col = find_matching_column(cat_cols, q_lower)
@@ -576,11 +649,13 @@ def generate_heuristic_plan(
                 target_column=target,
                 group_by=group,
                 aggregation=AggregationFunction.SUM,
+                filters=date_filters,
                 confidence=0.85
             )
         return StructuredQueryPlan(
             operation=AnalyticalOperation.SUM,
             target_column=target,
+            filters=date_filters,
             confidence=0.85
         )
 

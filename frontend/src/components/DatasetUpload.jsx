@@ -9,6 +9,7 @@ export default function DatasetUpload({ onUploaded }) {
     const [loadingWorkspaces, setLoadingWorkspaces] = useState(false);
     const [file, setFile] = useState(null);
     const [uploading, setUploading] = useState(false);
+    const [uploadProgress, setUploadProgress] = useState(0);
     const [message, setMessage] = useState("");
     const [error, setError] = useState("");
     const [isDragging, setIsDragging] = useState(false);
@@ -48,13 +49,13 @@ export default function DatasetUpload({ onUploaded }) {
             return;
         }
 
-        const allowedExtensions = [".csv", ".xlsx", ".xls"];
+        const allowedExtensions = [".csv", ".tsv", ".xlsx", ".xls", ".json", ".parquet"];
         const extension = selectedFile.name
             .slice(selectedFile.name.lastIndexOf("."))
             .toLowerCase();
 
         if (!allowedExtensions.includes(extension)) {
-            setError("Only CSV, XLSX, and XLS files are supported.");
+            setError("Only CSV, TSV, XLSX, XLS, JSON, and Parquet files are supported.");
             return;
         }
 
@@ -120,13 +121,21 @@ export default function DatasetUpload({ onUploaded }) {
         formData.append("file", file);
 
         setUploading(true);
+        setUploadProgress(0);
 
         try {
             const res = await API.post(`/datasets/upload/${workspaceId}`, formData, {
                 headers: {
                     "Content-Type": "multipart/form-data"
+                },
+                onUploadProgress: (progressEvent) => {
+                    if (progressEvent.total) {
+                        const pct = Math.round((progressEvent.loaded * 100) / progressEvent.total);
+                        setUploadProgress(Math.min(99, pct));
+                    }
                 }
             });
+            setUploadProgress(100);
             setMessage("Dataset uploaded and profiled successfully!");
             setFile(null);
             if (fileInputRef.current) {
@@ -207,7 +216,7 @@ export default function DatasetUpload({ onUploaded }) {
                             ref={fileInputRef}
                             id="dataset-file-input"
                             type="file"
-                            accept=".csv,.xlsx,.xls"
+                            accept=".csv,.tsv,.xlsx,.xls,.json,.parquet"
                             onChange={handleFileChange}
                             className="sr-only"
                         />
@@ -274,6 +283,22 @@ export default function DatasetUpload({ onUploaded }) {
                 >
                     <CheckCircle2 className="w-4 h-4 shrink-0 mt-0.5" />
                     <span>{message}</span>
+                </div>
+            )}
+
+            {/* Upload Progress Bar */}
+            {uploading && (
+                <div className="space-y-1.5 animate-fade-in">
+                    <div className="flex items-center justify-between text-[11px] font-mono text-neutral-500 dark:text-neutral-400">
+                        <span>{uploadProgress < 99 ? "Uploading file..." : "Profiling dataset..."}</span>
+                        <span>{uploadProgress}%</span>
+                    </div>
+                    <div className="h-1.5 w-full overflow-hidden rounded-full bg-neutral-200 dark:bg-neutral-800">
+                        <div
+                            className="h-full rounded-full bg-emerald-500 transition-all duration-200"
+                            style={{ width: `${uploadProgress}%` }}
+                        />
+                    </div>
                 </div>
             )}
 

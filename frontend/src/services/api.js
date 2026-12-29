@@ -13,6 +13,10 @@ export const getApiBaseUrl = () => {
         if (window.location.port && window.location.port !== "8000") {
             return "";
         }
+        // In production builds served on port 80/443, route through the reverse proxy (/api)
+        if (typeof import.meta !== "undefined" && import.meta.env?.PROD) {
+            return "/api";
+        }
     }
     return "http://127.0.0.1:8000";
 };
@@ -87,19 +91,21 @@ API.interceptors.response.use(
             return Promise.reject(error);
         }
 
-        // Auto-retry once on network/gateway error during backend restarts (with direct 127.0.0.1 fallback)
-        const isRestartError =
+        // Auto-retry idempotent requests only (GET/HEAD/OPTIONS) on transient network/gateway errors.
+        // Never retry POST/PUT/PATCH/DELETE and never fall back to http://127.0.0.1:8000 in production.
+        const method = String(originalRequest.method || "get").toLowerCase();
+        const isIdempotent = method === "get" || method === "head" || method === "options";
+        const isTransientError =
             error.code === "ERR_NETWORK" ||
             error.code === "ECONNREFUSED" ||
             !error.response ||
             [502, 503, 504].includes(error.response?.status);
 
-        if (isRestartError && !originalRequest._restartRetry) {
-            originalRequest._restartRetry = true;
-            if (!originalRequest.baseURL && !originalRequest.url?.startsWith("http")) {
-                originalRequest.baseURL = "http://127.0.0.1:8000";
-            }
-            await new Promise((r) => setTimeout(r, 800));
+        const retryCount = originalRequest._retryCount || 0;
+        if (isIdempotent && isTransientError && retryCount < 2) {
+            originalRequest._retryCount = retryCount + 1;
+            const delayMs = 400 * Math.pow(2, retryCount);
+            await new Promise((r) => setTimeout(r, delayMs));
             return API(originalRequest);
         }
 
@@ -305,6 +311,14 @@ export const exportFilteredDataset = (datasetId, filterSpec = {}) => {
 
 export const getUserPreferences = () => API.get("/auth/preferences");
 export const updateUserPreferences = (payload) => API.put("/auth/preferences", payload);
+export const updateUserProfile = (name) => API.put("/auth/profile", { name });
+export const changeUserPassword = (current_password, new_password) =>
+    API.post("/auth/change-password", { current_password, new_password });
+export const deleteMyAccount = () => API.delete("/auth/me");
+export const getBillingPlan = () => API.get("/billing/plan");
+export const getBillingUsage = () => API.get("/billing/usage");
+export const getAllPredictionJobs = (workspaceId = null) =>
+    API.get("/predictions/jobs", { params: workspaceId ? { workspace_id: workspaceId } : {} });
 export const updateUserAvatar = (avatarDataUrl) => API.put("/auth/avatar", { avatar_data_url: avatarDataUrl });
 export const deleteUserAvatar = () => API.delete("/auth/avatar");
 export const uploadDataset = (workspaceId, formData, onUploadProgress) =>

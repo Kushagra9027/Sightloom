@@ -1,6 +1,6 @@
 import React, { useState } from "react";
 import { Link, useNavigate, useLocation } from "react-router-dom";
-import { KeyRound, Lock, ArrowRight, CheckCircle2, AlertCircle, Loader2 } from "lucide-react";
+import { Lock, ArrowRight, CheckCircle2, AlertCircle, Loader2, Link2Off } from "lucide-react";
 import AuthLayout from "../components/auth/AuthLayout";
 import SightloomLogo from "../components/common/SightloomLogo";
 import AuthInput from "../components/auth/AuthInput";
@@ -12,9 +12,8 @@ export default function ResetPasswordPage() {
     const { resetPassword } = useAuth();
 
     const queryParams = new URLSearchParams(location.search);
-    const initialToken = queryParams.get("token") || "";
+    const token = (queryParams.get("token") || "").trim();
 
-    const [token, setToken] = useState(initialToken);
     const [newPassword, setNewPassword] = useState("");
     const [confirmPassword, setConfirmPassword] = useState("");
     const [isLoading, setIsLoading] = useState(false);
@@ -25,8 +24,8 @@ export default function ResetPasswordPage() {
         e.preventDefault();
         setErrorMessage("");
 
-        if (!token.trim()) {
-            setErrorMessage("Please provide a valid password reset token.");
+        if (!token) {
+            setErrorMessage("This password reset link is missing or invalid.");
             return;
         }
 
@@ -42,13 +41,13 @@ export default function ResetPasswordPage() {
 
         try {
             setIsLoading(true);
-            await resetPassword(token.trim(), newPassword);
+            await resetPassword(token, newPassword);
             setIsSuccess(true);
             setTimeout(() => {
                 navigate("/login", { replace: true });
             }, 2500);
         } catch (err) {
-            setErrorMessage(err.message || "Failed to update password. Your reset token may be invalid or expired.");
+            setErrorMessage(err.message || "Failed to update password. Your reset link may be invalid or expired.");
         } finally {
             setIsLoading(false);
         }
@@ -57,12 +56,10 @@ export default function ResetPasswordPage() {
     return (
         <AuthLayout>
             <div className="flex flex-col">
-                {/* Brand Logo */}
                 <header className="mb-10 auth-stagger-1">
                     <SightloomLogo />
                 </header>
 
-                {/* Main Heading & Subtitle */}
                 <section aria-labelledby="reset-heading" className="mb-8 auth-stagger-1">
                     <h1
                         id="reset-heading"
@@ -75,7 +72,6 @@ export default function ResetPasswordPage() {
                     </p>
                 </section>
 
-                {/* Error Banner */}
                 {errorMessage && (
                     <div
                         role="alert"
@@ -86,7 +82,6 @@ export default function ResetPasswordPage() {
                     </div>
                 )}
 
-                {/* Success Banner */}
                 {isSuccess ? (
                     <div className="space-y-6 auth-stagger-2">
                         <div className="rounded-2xl border border-emerald-200 dark:border-emerald-900/50 bg-emerald-50/60 dark:bg-emerald-950/20 p-5 space-y-3">
@@ -107,21 +102,28 @@ export default function ResetPasswordPage() {
                             <ArrowRight className="w-4 h-4" />
                         </Link>
                     </div>
-                ) : (
-                    /* Reset Form */
-                    <form onSubmit={handleSubmit} className="space-y-4 auth-stagger-2">
-                        <AuthInput
-                            id="token"
-                            label="Reset Token"
-                            type="text"
-                            value={token}
-                            onChange={(e) => setToken(e.target.value)}
-                            placeholder="Paste your reset token..."
-                            icon={KeyRound}
-                            required
-                            disabled={isLoading}
-                        />
+                ) : !token ? (
+                    <div className="space-y-6 auth-stagger-2">
+                        <div className="rounded-2xl border border-amber-200 dark:border-amber-900/50 bg-amber-50/60 dark:bg-amber-950/20 p-5 space-y-3">
+                            <div className="flex items-center gap-2.5 text-amber-800 dark:text-amber-300 font-semibold text-sm">
+                                <Link2Off className="w-5 h-5 flex-shrink-0" />
+                                <span>Invalid or expired reset link</span>
+                            </div>
+                            <p className="text-xs text-neutral-600 dark:text-neutral-300 leading-relaxed">
+                                Please open the password reset link directly from your email, or request a new link.
+                            </p>
+                        </div>
 
+                        <Link
+                            to="/forgot-password"
+                            className="w-full rounded-xl bg-neutral-950 dark:bg-white text-white dark:text-neutral-950 py-3 px-4 text-xs font-semibold hover:bg-neutral-800 dark:hover:bg-neutral-100 flex items-center justify-center gap-2 transition shadow-md shadow-neutral-950/15 dark:shadow-none"
+                        >
+                            <span>Request a new reset link</span>
+                            <ArrowRight className="w-4 h-4" />
+                        </Link>
+                    </div>
+                ) : (
+                    <form onSubmit={handleSubmit} className="space-y-4 auth-stagger-2">
                         <AuthInput
                             id="newPassword"
                             label="New password"
@@ -170,7 +172,6 @@ export default function ResetPasswordPage() {
                     </form>
                 )}
 
-                {/* Back to Sign In */}
                 <div className="mt-8 text-center text-xs text-neutral-600 dark:text-neutral-400 font-medium auth-stagger-3">
                     <Link
                         to="/login"
@@ -183,4 +184,3 @@ export default function ResetPasswordPage() {
         </AuthLayout>
     );
 }
-

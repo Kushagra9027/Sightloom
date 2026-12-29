@@ -294,9 +294,9 @@ class PredictionModel(Base):
     )
 
     artifact_signature: Mapped[str] = mapped_column(
-        String(64),
+        String(128),
         nullable=False,
-        default=""  # Server-held HMAC-SHA256 signature
+        default=""  # Server-held HMAC-SHA256 signature (e.g. 'v1:' + 64 hex chars)
     )
 
     artifact_size_bytes: Mapped[int] = mapped_column(

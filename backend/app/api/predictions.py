@@ -10,7 +10,7 @@ from app.api.deps import get_verified_dataset
 from app.core.database import get_db
 from app.core.rate_limit import RateLimitDependency
 from app.models.dataset import Dataset
-from app.models.prediction import PredictionJob
+from app.models.prediction import PredictionJob, PredictionModel
 from app.models.user import User
 from app.schemas.prediction import (
     CreatePredictionJobRequest,
@@ -28,6 +28,26 @@ from app.services.storage import get_storage_service
 logger = logging.getLogger(__name__)
 
 router = APIRouter(tags=["Predictive Intelligence"])
+
+
+@router.get(
+    "/predictions/jobs",
+    response_model=List[PredictionJobResponse],
+    status_code=status.HTTP_200_OK,
+    summary="List All Prediction Jobs Across User Datasets",
+    dependencies=[Depends(RateLimitDependency(max_requests=60, window_seconds=60))]
+)
+def list_all_user_prediction_jobs(
+    workspace_id: Optional[int] = Query(None, description="Optional workspace filter"),
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Returns recent prediction training jobs across all datasets owned by the current user."""
+    query = db.query(PredictionJob).filter(PredictionJob.user_id == current_user.id)
+    if workspace_id is not None:
+        query = query.filter(PredictionJob.workspace_id == workspace_id)
+    jobs = query.order_by(PredictionJob.created_at.desc()).limit(100).all()
+    return [_format_job_response(j) for j in jobs]
 
 
 def _format_job_response(job: PredictionJob) -> PredictionJobResponse:
@@ -170,6 +190,61 @@ def list_prediction_jobs(
         db=db
     )
     return [_format_job_response(j) for j in jobs]
+
+
+# -------------------------------------------------------------------------
+# Persisted Models Registry
+# -------------------------------------------------------------------------
+@router.get(
+    "/datasets/{dataset_id}/predictions/models",
+    status_code=status.HTTP_200_OK,
+    summary="List Persisted Trained Models for Dataset",
+    dependencies=[Depends(RateLimitDependency(max_requests=60, window_seconds=60))]
+)
+@router.get(
+    "/api/v1/datasets/{dataset_id}/predictions/models",
+    status_code=status.HTTP_200_OK,
+    include_in_schema=False,
+    dependencies=[Depends(RateLimitDependency(max_requests=60, window_seconds=60))]
+)
+def list_dataset_models(
+    dataset_id: int,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """Lists persisted trained model artifacts for a verified dataset."""
+    dataset: Dataset = get_verified_dataset(dataset_id, current_user, db)
+    models = (
+        db.query(PredictionModel)
+        .filter(
+            PredictionModel.dataset_id == dataset.id,
+            PredictionModel.user_id == current_user.id,
+        )
+        .order_by(PredictionModel.created_at.desc())
+        .all()
+    )
+    items = []
+    for m in models:
+        metrics = m.metrics_summary if isinstance(m.metrics_summary, dict) else {}
+        primary_name = metrics.get("primary_metric_name")
+        primary_val = metrics.get("primary_metric_value")
+        if primary_val is None and primary_name and isinstance(metrics.get("aggregate_metrics"), dict):
+            primary_val = metrics["aggregate_metrics"].get(primary_name)
+        items.append({
+            "id": m.id,
+            "job_id": m.job_id,
+            "dataset_id": m.dataset_id,
+            "objective": m.objective,
+            "target_column": m.target_column,
+            "model_name": m.model_name,
+            "model_family": m.model_family,
+            "model_version": m.model_version,
+            "primary_metric_name": primary_name,
+            "primary_metric_value": primary_val,
+            "artifact_checksum": m.artifact_checksum,
+            "created_at": m.created_at.isoformat() if hasattr(m.created_at, "isoformat") else str(m.created_at),
+        })
+    return items
 
 
 # -------------------------------------------------------------------------

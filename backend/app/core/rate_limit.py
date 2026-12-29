@@ -86,12 +86,15 @@ class RateLimitDependency:
         self.key_prefix = key_prefix
 
     async def __call__(self, request: Request):
-        # Extract client IP, respecting trusted proxy headers if present
+        from app.core.config import settings
+
+        # Extract client IP; trust X-Forwarded-For ONLY from explicitly configured proxies
+        direct_ip = request.client.host if request.client else "unknown"
         forwarded_for = request.headers.get("X-Forwarded-For")
-        if forwarded_for:
+        if forwarded_for and direct_ip in settings.TRUSTED_PROXY_IPS:
             client_ip = forwarded_for.split(",")[0].strip()
         else:
-            client_ip = request.client.host if request.client else "unknown"
+            client_ip = direct_ip
 
         # Unique key combining prefix, endpoint path, and client identifier
         rate_key = f"{self.key_prefix}:{request.url.path}:{client_ip}"
