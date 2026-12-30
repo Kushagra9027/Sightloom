@@ -837,6 +837,37 @@ body {
   }
 }
 
+@keyframes liveEmeraldShimmer {
+  0% {
+    background-position: 200% 50%;
+    filter: drop-shadow(0 0 6px rgba(16, 185, 129, 0.35));
+  }
+  50% {
+    background-position: 0% 50%;
+    filter: drop-shadow(0 0 14px rgba(52, 211, 153, 0.72));
+  }
+  100% {
+    background-position: -200% 50%;
+    filter: drop-shadow(0 0 6px rgba(16, 185, 129, 0.35));
+  }
+}
+
+.live-emerald-text {
+  background: linear-gradient(
+    90deg,
+    #10b981 0%,
+    #6ee7b7 30%,
+    #d1fae5 50%,
+    #34d399 70%,
+    #10b981 100%
+  );
+  background-size: 260% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: liveEmeraldShimmer 2.8s linear infinite;
+}
+
 .ask-aurora-a {
   animation: askAuroraFloatA 18s ease-in-out infinite;
   will-change: transform;
@@ -856,6 +887,84 @@ body {
   background-size: 260% 260%;
   animation: prismFlow 4.2s ease infinite;
   will-change: background-position;
+}
+
+/* Smooth GPU-composited dispersing page transition (transform + opacity only, 60/120fps) */
+@keyframes pageDisperseIn {
+  0% {
+    opacity: 0;
+    transform: translate3d(0, 8px, 0) scale(0.992);
+  }
+  100% {
+    opacity: 1;
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+
+.page-disperse-in {
+  animation: pageDisperseIn 260ms cubic-bezier(0.16, 1, 0.3, 1) both;
+  will-change: opacity, transform;
+}
+
+/* Crisp GPU-composited radial ripple burst from tap/click coordinate */
+@keyframes navDisperseRipple {
+  0% {
+    opacity: 0.38;
+    transform: translate3d(-50%, -50%, 0) scale(0.15);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(-50%, -50%, 0) scale(2.8);
+  }
+}
+
+.nav-disperse-ripple {
+  position: absolute;
+  width: 92px;
+  height: 92px;
+  border-radius: 9999px;
+  pointer-events: none;
+  background: radial-gradient(
+    circle,
+    rgba(56, 189, 248, 0.45) 0%,
+    rgba(14, 165, 233, 0.18) 48%,
+    transparent 100%
+  );
+  animation: navDisperseRipple 400ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: opacity, transform;
+}
+
+/* Lightweight GPU-composited dispersing dot particles emitted on tap */
+@keyframes navDisperseDot {
+  0% {
+    opacity: 0.8;
+    transform: translate3d(-50%, -50%, 0) scale(1);
+  }
+  100% {
+    opacity: 0;
+    transform: translate3d(calc(-50% + var(--dx, 18px)), calc(-50% + var(--dy, -12px)), 0) scale(0.3);
+  }
+}
+
+.nav-disperse-dot {
+  position: absolute;
+  width: 3.5px;
+  height: 3.5px;
+  border-radius: 9999px;
+  pointer-events: none;
+  background: #38bdf8;
+  animation: navDisperseDot 360ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  will-change: opacity, transform;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .page-disperse-in,
+  .nav-disperse-ripple,
+  .nav-disperse-dot {
+    animation: none !important;
+    transform: none !important;
+    opacity: 1 !important;
+  }
 }
 
 @keyframes askTextShimmer {

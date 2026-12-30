@@ -376,6 +376,7 @@ export default function Dashboard() {
                     }
                 >
                     {isAskTab ? (
+                        <div key="ask-sightloom" className="page-disperse-in flex-1 min-h-0 flex flex-col">
                         <AskDatavynWorkspace
                             embedded
                             user={user}
@@ -389,8 +390,9 @@ export default function Dashboard() {
                             initialQuestion={pendingAskQuestion}
                             onConsumeInitialQuestion={() => setPendingAskQuestion("")}
                         />
+                        </div>
                     ) : (
-                    <div className="max-w-7xl w-full mx-auto space-y-6">
+                    <div key={activeTab} className="page-disperse-in max-w-7xl w-full mx-auto space-y-6">
                         {/* Error Alert */}
                         {error && (
                             <div className="rounded-2xl border border-rose-200 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/30 p-4 text-xs text-rose-700 dark:text-rose-300 flex items-center justify-between">
@@ -489,6 +491,8 @@ export default function Dashboard() {
                                 datasetId={selectedId || (datasets.length > 0 ? String(datasets[0].id) : "")}
                                 datasetName={activeDataset?.original_filename || activeDataset?.name || (datasets[0]?.original_filename || datasets[0]?.name)}
                                 profile={profile}
+                                datasets={datasets}
+                                onSelectDataset={handleSelectDataset}
                             />
                         )}
 

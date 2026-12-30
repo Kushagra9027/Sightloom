@@ -103,9 +103,28 @@ export default function Sidebar({
 
     const recentDatasets = Array.isArray(datasets) ? datasets.slice(0, 2) : [];
 
+    const [ripples, setRipples] = useState({});
+
+    const triggerNavRipple = (itemId, e) => {
+        const rect = e.currentTarget.getBoundingClientRect();
+        const x = e.clientX ? e.clientX - rect.left : rect.width / 2;
+        const y = e.clientY ? e.clientY - rect.top : rect.height / 2;
+        const id = `${Date.now()}-${Math.random()}`;
+        setRipples((prev) => ({ ...prev, [itemId]: { id, x, y } }));
+        window.setTimeout(() => {
+            setRipples((prev) => {
+                if (prev[itemId]?.id !== id) return prev;
+                const next = { ...prev };
+                delete next[itemId];
+                return next;
+            });
+        }, 560);
+    };
+
     const renderNavButton = (item, showLabels = true) => {
         const active = isItemActive(item);
         const Icon = item.Icon;
+        const ripple = ripples[item.id];
         return (
             <button
                 key={item.id}
@@ -113,19 +132,50 @@ export default function Sidebar({
                 title={!showLabels ? item.label : undefined}
                 aria-label={!showLabels ? item.label : undefined}
                 aria-current={active ? "page" : undefined}
-                onClick={() => {
+                onClick={(e) => {
+                    triggerNavRipple(item.id, e);
                     onTabChange(item.id);
                     onCloseMobile?.();
                 }}
-                className={`w-full h-10 px-[10.5px] flex items-center justify-between rounded-xl text-[14.5px] font-sans tracking-[-0.01em] transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] cursor-pointer group overflow-hidden ${
+                className={`relative w-full h-10 px-[10.5px] flex items-center justify-between rounded-xl text-[14.5px] font-sans tracking-[-0.01em] transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.975] cursor-pointer group overflow-hidden ${
                     active
                         ? "bg-sky-50 text-sky-700 font-bold ring-1 ring-sky-200/80 dark:bg-white/[0.09] dark:text-white dark:ring-white/[0.12] shadow-xs"
                         : "font-semibold text-neutral-700 dark:text-[#E5E7EB] hover:bg-neutral-100/90 dark:hover:bg-white/[0.06] hover:text-neutral-950 dark:hover:text-white"
                 }`}
             >
-                <div className="flex items-center min-w-0 flex-1 pr-2">
+                {ripple && (
+                    <>
+                        <span
+                            key={ripple.id}
+                            className="nav-disperse-ripple"
+                            style={{ left: ripple.x, top: ripple.y }}
+                            aria-hidden="true"
+                        />
+                        {[
+                            { dx: "-22px", dy: "-14px" },
+                            { dx: "24px", dy: "-12px" },
+                            { dx: "-18px", dy: "16px" },
+                            { dx: "20px", dy: "14px" },
+                            { dx: "32px", dy: "2px" },
+                            { dx: "-30px", dy: "0px" },
+                        ].map((d, idx) => (
+                            <span
+                                key={`${ripple.id}-d-${idx}`}
+                                className="nav-disperse-dot"
+                                style={{
+                                    left: ripple.x,
+                                    top: ripple.y,
+                                    "--dx": d.dx,
+                                    "--dy": d.dy,
+                                }}
+                                aria-hidden="true"
+                            />
+                        ))}
+                    </>
+                )}
+                <div className="relative z-10 flex items-center min-w-0 flex-1 pr-2">
                     <Icon
-                        className={`w-[19px] h-[19px] shrink-0 transition-colors duration-200 ${
+                        className={`w-[19px] h-[19px] shrink-0 transition-all duration-200 group-hover:scale-105 group-active:scale-95 ${
                             active
                                 ? "text-sky-600 dark:text-[#38BDF8]"
                                 : "text-neutral-500 dark:text-[#D1D5DB] group-hover:text-neutral-900 dark:group-hover:text-white"
@@ -145,7 +195,7 @@ export default function Sidebar({
 
                 {item.badge !== null && item.badge !== undefined && (
                     <span
-                        className={`shrink-0 inline-flex items-center justify-center rounded-full text-[10.5px] font-bold tabular-nums leading-none transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] overflow-hidden ${
+                        className={`relative z-10 shrink-0 inline-flex items-center justify-center rounded-full text-[10.5px] font-bold tabular-nums leading-none transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] overflow-hidden ${
                             showLabels
                                 ? "min-w-[34px] h-[20px] px-1.5 opacity-100 scale-100"
                                 : "min-w-0 w-0 h-0 px-0 opacity-0 scale-75 pointer-events-none"
@@ -161,7 +211,7 @@ export default function Sidebar({
 
                 {item.pill && (
                     <span
-                        className={`shrink-0 inline-flex items-center justify-center rounded-full text-[10.5px] font-bold uppercase tracking-wide leading-none bg-sky-600 text-white dark:bg-[#0284C7] dark:text-white transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] overflow-hidden ${
+                        className={`relative z-10 shrink-0 inline-flex items-center justify-center rounded-full text-[10.5px] font-bold uppercase tracking-wide leading-none bg-sky-600 text-white dark:bg-[#0284C7] dark:text-white transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] overflow-hidden ${
                             showLabels
                                 ? "min-w-[34px] h-[20px] px-1.5 opacity-100 scale-100"
                                 : "min-w-0 w-0 h-0 px-0 opacity-0 scale-75 pointer-events-none"

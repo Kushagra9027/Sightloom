@@ -302,15 +302,37 @@ def refresh_access_token(
         )
 
     current_ver = _get_token_version(user)
-    if token_ver != current_ver or _is_jti_revoked(user, "revoked_refresh_jtis", token_jti):
+    if token_ver != current_ver:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail="Refresh session has been revoked."
         )
 
-    # Rotate & revoke previous refresh token JTI
-    _revoke_jti(user, "revoked_refresh_jtis", token_jti, db)
-    db.commit()
+    # Check revocation with a short 15-second grace window for concurrent multi-tab refreshes
+    if _is_jti_revoked(user, "revoked_refresh_jtis", token_jti):
+        prefs = user._parsed_preferences()
+        grace_map = prefs.get("refresh_grace_ts", {}) if isinstance(prefs.get("refresh_grace_ts"), dict) else {}
+        rotated_at = grace_map.get(token_jti)
+        now_ts = datetime.now(timezone.utc).timestamp()
+        if not rotated_at or (now_ts - float(rotated_at)) > 15.0:
+            raise HTTPException(
+                status_code=status.HTTP_401_UNAUTHORIZED,
+                detail="Refresh session has been revoked."
+            )
+    else:
+        # Rotate & revoke previous refresh token JTI with a 15-second grace timestamp
+        _revoke_jti(user, "revoked_refresh_jtis", token_jti, db)
+        if token_jti:
+            prefs = user._parsed_preferences()
+            grace_map = dict(prefs.get("refresh_grace_ts", {})) if isinstance(prefs.get("refresh_grace_ts"), dict) else {}
+            grace_map[token_jti] = datetime.now(timezone.utc).timestamp()
+            # Prune entries older than 60s
+            cutoff = datetime.now(timezone.utc).timestamp() - 60.0
+            grace_map = {k: v for k, v in grace_map.items() if isinstance(v, (int, float)) and v >= cutoff}
+            prefs["refresh_grace_ts"] = grace_map
+            user.preferences_json = json.dumps(prefs)
+            db.add(user)
+        db.commit()
 
     new_access_token = create_access_token(user.id, token_version=current_ver)
     # Record active session login event

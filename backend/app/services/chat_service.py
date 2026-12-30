@@ -1,5 +1,6 @@
 import json
 import logging
+import re
 import threading
 import time
 from typing import Any, List, Optional, Tuple
@@ -576,6 +577,69 @@ def send_conversation_message(
     )
     db.add(user_msg)
     db.commit()
+
+    # Fast-path for account identity questions ("what is my name", "who am i", "what is my email")
+    q_norm = re.sub(r"[^a-z0-9\s]", "", clean_question.lower()).strip()
+    is_name_q = bool(
+        re.fullmatch(
+            r"(what\s+(is|s)\s+my\s+name|whats\s+my\s+name|tell\s+me\s+my\s+name|who\s+am\s+i|do\s+you\s+know\s+my\s+name|my\s+name)",
+            q_norm,
+        )
+    )
+    is_email_q = bool(
+        re.fullmatch(
+            r"(what\s+(is|s)\s+my\s+email|whats\s+my\s+email|tell\s+me\s+my\s+email|my\s+email)",
+            q_norm,
+        )
+    )
+    if is_name_q or is_email_q:
+        display_name = (user.name or "").strip() or user.email.split("@")[0]
+        if is_email_q and not is_name_q:
+            reply_text = f"You are signed in with **{user.email}**."
+        elif "who am i" in q_norm:
+            reply_text = f"You're **{display_name}** (signed in as **{user.email}**)."
+        else:
+            reply_text = f"Your name is **{display_name}**."
+
+        assistant_msg = ChatMessage(
+            session_id=session.id,
+            role="assistant",
+            content=reply_text,
+            query_plan={"operation": "account_identity", "intent": "identity"},
+            execution_result={
+                "operation": "account_identity",
+                "columns_used": [],
+                "summary_metric": None,
+                "metric_name": None,
+                "data_points": [],
+                "row_count_analyzed": 0,
+                "is_empty": True,
+                "execution_time_ms": 0.5,
+                "formatted_insights": [],
+            },
+            status="success",
+            provider_used="sightloom_account",
+            model_used="deterministic",
+            execution_time_ms=0.5,
+        )
+        db.add(assistant_msg)
+        session.updated_at = func.now()
+        db.commit()
+        db.refresh(assistant_msg)
+        db.refresh(session)
+        return ConversationMessageResponse(
+            conversation_id=session.id,
+            conversation_title=session.title,
+            user_message=clean_question,
+            assistant_message=reply_text,
+            query_plan={"operation": "account_identity", "intent": "identity"},
+            execution_result=assistant_msg.execution_result,
+            supporting_evidence=[],
+            limitations=[],
+            suggested_questions=[],
+            timestamp=assistant_msg.created_at,
+            intent="identity",
+        )
 
     # 5. Fast cached dataset and schema loading (<1ms on cache hit)
     storage = get_storage_service()

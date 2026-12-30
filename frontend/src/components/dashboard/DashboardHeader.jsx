@@ -172,20 +172,20 @@ export default function DashboardHeader({
                         }}
                         title="Search (Ctrl+K)"
                         aria-label="Open search"
-                        className="p-2 rounded-full text-neutral-600 dark:text-[#C5CAD3] hover:text-neutral-950 dark:hover:text-white hover:bg-neutral-100 dark:hover:bg-white/[0.08] transition cursor-pointer"
+                        className="inline-flex items-center justify-center h-9 w-9 rounded-full text-neutral-600 dark:text-[#C5CAD3] hover:text-neutral-950 dark:hover:text-white hover:bg-neutral-100 dark:hover:bg-white/[0.08] transition cursor-pointer shrink-0"
                     >
                         <Search className="w-[18px] h-[18px]" strokeWidth={2} />
                     </button>
 
                     {/* Notification Bell */}
-                    <div className="relative" ref={notifRef}>
+                    <div className="relative flex items-center h-9 shrink-0" ref={notifRef}>
                         <button
                             type="button"
                             onClick={handleOpenNotifs}
                             title="Notifications"
                             aria-label="Notifications"
                             aria-expanded={notifOpen}
-                            className="relative p-2 rounded-full text-neutral-600 dark:text-[#C5CAD3] hover:text-neutral-950 dark:hover:text-white hover:bg-neutral-100 dark:hover:bg-white/[0.08] transition cursor-pointer"
+                            className="relative inline-flex items-center justify-center h-9 w-9 rounded-full text-neutral-600 dark:text-[#C5CAD3] hover:text-neutral-950 dark:hover:text-white hover:bg-neutral-100 dark:hover:bg-white/[0.08] transition cursor-pointer"
                         >
                             <Bell className="w-[18px] h-[18px]" strokeWidth={2} />
                             {hasUnreadNotifs && (
@@ -194,7 +194,7 @@ export default function DashboardHeader({
                         </button>
 
                         {notifOpen && (
-                            <div className="absolute right-0 mt-2 w-80 rounded-2xl border border-neutral-200/90 dark:border-white/[0.1] bg-white dark:bg-[#11141B] p-2.5 shadow-2xl z-50 animate-auth-card">
+                            <div className="absolute right-0 top-full mt-2 w-80 rounded-2xl border border-neutral-200/90 dark:border-white/[0.1] bg-white dark:bg-[#11141B] p-2.5 shadow-2xl z-50 animate-auth-card">
                                 <div className="flex items-center justify-between px-2.5 py-1.5 border-b border-neutral-100 dark:border-white/[0.08]">
                                     <span className="text-xs font-bold text-neutral-900 dark:text-white">
                                         Notifications
@@ -248,11 +248,13 @@ export default function DashboardHeader({
                     </div>
 
                     {/* Theme Toggle */}
-                    <AuthThemeToggle className="shrink-0" />
+                    <div className="flex items-center h-9 shrink-0">
+                        <AuthThemeToggle className="shrink-0" />
+                    </div>
 
                     {/* User Photo Avatar + Account Menu */}
                     {isAuthenticated ? (
-                        <div className="relative" ref={profileMenuRef}>
+                        <div className="relative flex items-center h-9 shrink-0" ref={profileMenuRef}>
                             <button
                                 type="button"
                                 onClick={() => {
@@ -261,14 +263,14 @@ export default function DashboardHeader({
                                 }}
                                 aria-expanded={profileMenuOpen}
                                 aria-label="User account menu"
-                                className="relative p-0.5 rounded-full hover:ring-2 hover:ring-sky-500/40 transition cursor-pointer"
+                                className="relative inline-flex items-center justify-center h-9 w-9 rounded-full focus:outline-none focus-visible:ring-2 focus-visible:ring-neutral-400/50 transition-all duration-200 ease-[cubic-bezier(0.16,1,0.3,1)] hover:scale-110 hover:-translate-y-0.5 hover:shadow-lg hover:shadow-black/20 dark:hover:shadow-black/60 active:scale-95 cursor-pointer"
                             >
                                 <UserAvatar user={user} sizeClass="h-8 w-8 text-xs" />
-                                <span className="absolute -top-0.5 -right-0.5 h-2.5 w-2.5 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-[#08090B]" />
+                                <span className="absolute top-0 right-0 h-2.5 w-2.5 rounded-full bg-emerald-500 ring-2 ring-white dark:ring-[#08090B]" />
                             </button>
 
                             {profileMenuOpen && (
-                                <div className="absolute right-0 mt-2 w-64 rounded-2xl border border-neutral-200/90 dark:border-white/[0.1] bg-white dark:bg-[#11141B] p-2 shadow-2xl z-50 animate-auth-card">
+                                <div className="absolute right-0 top-full mt-2 w-64 rounded-2xl border border-neutral-200/90 dark:border-white/[0.1] bg-white dark:bg-[#11141B] p-2 shadow-2xl z-50 animate-auth-card">
                                     {/* User Info Header */}
                                     <div className="px-2.5 py-2.5 border-b border-neutral-100 dark:border-white/[0.08] flex items-center gap-3">
                                         <UserAvatar user={user} sizeClass="h-10 w-10 text-sm" />

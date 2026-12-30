@@ -68,19 +68,58 @@ API.interceptors.request.use((config) => {
     return config;
 });
 
-// Response interceptor with automatic 401 silent token refresh queue
-let isRefreshing = false;
-let failedQueue = [];
+// Response interceptor with single-flight 401 silent token refresh + multi-tab sync
+let refreshPromise = null;
+const authChannel =
+    typeof window !== "undefined" && typeof window.BroadcastChannel !== "undefined"
+        ? new window.BroadcastChannel("sightloom_auth")
+        : null;
 
-const processQueue = (error, token = null) => {
-    failedQueue.forEach((prom) => {
-        if (error) {
-            prom.reject(error);
-        } else {
-            prom.resolve(token);
+if (authChannel) {
+    authChannel.onmessage = (event) => {
+        const msg = event?.data;
+        if (!msg || typeof msg !== "object") return;
+        if (msg.type === "TOKEN_REFRESHED" && msg.token) {
+            setStoredToken(msg.token, Boolean(msg.persist));
+        } else if (msg.type === "LOGOUT") {
+            clearStoredTokens();
         }
-    });
-    failedQueue = [];
+    };
+}
+
+const broadcastAuth = (payload) => {
+    try {
+        authChannel?.postMessage(payload);
+    } catch {
+        // Ignore BroadcastChannel errors in restricted contexts
+    }
+};
+
+const runSingleFlightRefresh = () => {
+    if (!refreshPromise) {
+        const refreshUrl = API_BASE_URL ? `${API_BASE_URL}/auth/refresh` : "/auth/refresh";
+        refreshPromise = axios
+            .post(refreshUrl, {}, { withCredentials: true })
+            .then((refreshRes) => {
+                const newToken = refreshRes.data?.access_token;
+                if (!newToken) throw new Error("No access token returned by refresh");
+                const persist = Boolean(
+                    localStorage.getItem("sightloom_token") || localStorage.getItem("datavyn_token")
+                );
+                setStoredToken(newToken, persist);
+                broadcastAuth({ type: "TOKEN_REFRESHED", token: newToken, persist });
+                return newToken;
+            })
+            .catch((err) => {
+                clearStoredTokens();
+                broadcastAuth({ type: "LOGOUT" });
+                throw err;
+            })
+            .finally(() => {
+                refreshPromise = null;
+            });
+    }
+    return refreshPromise;
 };
 
 API.interceptors.response.use(
@@ -116,43 +155,13 @@ API.interceptors.response.use(
             originalRequest.url?.includes("/auth/register");
 
         if (error.response?.status === 401 && !originalRequest._retry && !isAuthRoute) {
-            if (isRefreshing) {
-                return new Promise((resolve, reject) => {
-                    failedQueue.push({ resolve, reject });
-                })
-                    .then((token) => {
-                        originalRequest.headers.Authorization = `Bearer ${token}`;
-                        return API(originalRequest);
-                    })
-                    .catch((err) => Promise.reject(err));
-            }
-
             originalRequest._retry = true;
-            isRefreshing = true;
-
             try {
-                // Attempt session restoration via HttpOnly refresh cookie
-                const refreshUrl = API_BASE_URL ? `${API_BASE_URL}/auth/refresh` : "/auth/refresh";
-                const refreshRes = await axios.post(
-                    refreshUrl,
-                    {},
-                    { withCredentials: true }
-                );
-
-                const newToken = refreshRes.data?.access_token;
-                if (newToken) {
-                    const persist = Boolean(localStorage.getItem("sightloom_token") || localStorage.getItem("datavyn_token"));
-                    setStoredToken(newToken, persist);
-                    processQueue(null, newToken);
-
-                    originalRequest.headers.Authorization = `Bearer ${newToken}`;
-                    return API(originalRequest);
-                }
+                const newToken = await runSingleFlightRefresh();
+                originalRequest.headers.Authorization = `Bearer ${newToken}`;
+                return API(originalRequest);
             } catch (refreshErr) {
-                processQueue(refreshErr, null);
-                clearStoredTokens();
-            } finally {
-                isRefreshing = false;
+                return Promise.reject(refreshErr);
             }
         }
 

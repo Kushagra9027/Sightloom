@@ -138,6 +138,12 @@ def upload_dataset(
     # Multi-tenant workspace ownership verification
     workspace = get_verified_workspace(workspace_id, current_user, db)
 
+    # Enforce per-plan dataset count limit on new uploads (not replacements)
+    if replace_dataset_id is None:
+        from app.core.plans import enforce_limit
+        existing_count = db.query(Dataset).filter(Dataset.owner_id == current_user.id).count()
+        enforce_limit(current_user, "datasets", used=existing_count, db=db)
+
     target_to_replace = None
     if replace_dataset_id is not None:
         target_to_replace = db.query(Dataset).filter(

@@ -115,6 +115,11 @@ def get_prediction_feasibility(
         schema_info={"columns": dataset.columns} if dataset.columns else None,
         explicit_target=target_column
     )
+    try:
+        from app.analytics.semantic_layer import detect_derived_columns
+        response.derived_columns = detect_derived_columns(df)
+    except Exception:
+        response.derived_columns = []
 
     return response
 
@@ -225,23 +230,24 @@ def list_dataset_models(
     )
     items = []
     for m in models:
-        metrics = m.metrics_summary if isinstance(m.metrics_summary, dict) else {}
-        primary_name = metrics.get("primary_metric_name")
-        primary_val = metrics.get("primary_metric_value")
-        if primary_val is None and primary_name and isinstance(metrics.get("aggregate_metrics"), dict):
-            primary_val = metrics["aggregate_metrics"].get(primary_name)
         items.append({
             "id": m.id,
             "job_id": m.job_id,
             "dataset_id": m.dataset_id,
+            "workspace_id": m.workspace_id,
             "objective": m.objective,
             "target_column": m.target_column,
+            "features": m.features or [],
             "model_name": m.model_name,
             "model_family": m.model_family,
             "model_version": m.model_version,
-            "primary_metric_name": primary_name,
-            "primary_metric_value": primary_val,
+            "primary_metric_name": m.primary_metric_name,
+            "primary_metric_value": m.primary_metric_value,
+            "validation_metrics": m.validation_metrics or {},
+            "feature_importances": m.feature_importances or [],
+            "uncertainty_diagnostics": m.uncertainty_diagnostics,
             "artifact_checksum": m.artifact_checksum,
+            "artifact_size_bytes": m.artifact_size_bytes,
             "created_at": m.created_at.isoformat() if hasattr(m.created_at, "isoformat") else str(m.created_at),
         })
     return items

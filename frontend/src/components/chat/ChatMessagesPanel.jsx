@@ -535,6 +535,46 @@ function AssistantResponseItem({
                     markdownComponents={markdownComponents}
                     onComplete={() => setStreamDone(true)}
                 />
+
+                {/* Transparent "What I calculated" disclosure on analytical answers */}
+                {streamDone &&
+                    plan?.operation &&
+                    !["clarification_needed", "unsupported", "account_identity", "greeting"].includes(
+                        String(plan.operation).toLowerCase()
+                    ) &&
+                    execResult?.row_count_analyzed > 0 && (
+                        <details className="mt-2.5 text-[11px] text-neutral-500 dark:text-neutral-400">
+                            <summary className="cursor-pointer select-none hover:text-neutral-800 dark:hover:text-neutral-200 transition">
+                                What I calculated
+                            </summary>
+                            <div className="mt-1.5 rounded-lg border border-neutral-200/70 dark:border-white/[0.08] bg-neutral-50/60 dark:bg-white/[0.025] px-3 py-2 font-mono text-[10.5px] space-y-0.5">
+                                <div>
+                                    Operation: <strong className="text-neutral-800 dark:text-neutral-200">{plan.operation}</strong>
+                                </div>
+                                {execResult?.columns_used?.length > 0 && (
+                                    <div>
+                                        Columns: <strong className="text-neutral-800 dark:text-neutral-200">{execResult.columns_used.join(", ")}</strong>
+                                    </div>
+                                )}
+                                {Array.isArray(plan?.filters) && plan.filters.length > 0 && (
+                                    <div>
+                                        Filters:{" "}
+                                        <strong className="text-neutral-800 dark:text-neutral-200">
+                                            {plan.filters
+                                                .map((f) => `${f.column} ${f.operator} ${f.value}`)
+                                                .join(" AND ")}
+                                        </strong>
+                                    </div>
+                                )}
+                                <div>
+                                    Rows analyzed:{" "}
+                                    <strong className="text-neutral-800 dark:text-neutral-200">
+                                        {Number(execResult.row_count_analyzed).toLocaleString("en-US", { maximumFractionDigits: 0 })}
+                                    </strong>
+                                </div>
+                            </div>
+                        </details>
+                    )}
             </div>
 
             {/* Minimal Footer Actions & Follow-ups */}

@@ -97,6 +97,7 @@ class PredictionFeasibilityResponse(BaseModel):
 
     unsupported_reasons: List[str] = Field(default_factory=list)
     general_recommendations: List[str] = Field(default_factory=list)
+    derived_columns: List[Dict[str, Any]] = Field(default_factory=list)
 
     model_config = ConfigDict(extra="ignore")
 

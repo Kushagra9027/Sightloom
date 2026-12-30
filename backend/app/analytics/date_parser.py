@@ -88,6 +88,16 @@ def parse_dates_smart(series: pd.Series) -> Tuple[pd.Series, Optional[str]]:
     if str_s.empty:
         return pd.Series(pd.NaT, index=series.index), None
 
+    # Fast rejection: skip text columns (names, reviews, cities) before invoking dateutil.
+    # Avoids 100s+ stalls on large datasets where every string column fell into pd.to_datetime.
+    quick_sample = str_s.head(50)
+    if float(quick_sample.str.contains(r"\d", regex=True).mean()) < 0.5:
+        return pd.Series(pd.NaT, index=series.index), None
+    if float(quick_sample.str.contains(r"[-/.:]", regex=True).mean()) < 0.4 and float(
+        quick_sample.str.contains(r"[A-Za-z]{3,}", regex=True).mean()
+    ) < 0.4:
+        return pd.Series(pd.NaT, index=series.index), None
+
     # 1. Inspect the whole column (up to 5,000 rows) for >12 day/month evidence
     inferred_dayfirst = _infer_dayfirst_from_values(str_s)
 

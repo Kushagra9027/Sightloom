@@ -39,12 +39,11 @@ CRITICAL OPERATIONAL & CAPABILITY RULES:
      * Pearson correlation discovery with automatic identifier exclusion.
      * Time-series aggregations by day, week, month, quarter, or year.
      * Interactive visualizations: dynamic bar charts, line charts, pie charts, and data tables with drill-down in the Analytics Panel.
+   - Supported capabilities also include Predictive Studio (regression, classification, and time-series forecasting).
+   - If the user asks a casual, general-knowledge, or normal conversational question (like "tell me a joke", "how are you", "explain p-values", "what does ROI mean", etc.), answer naturally, helpfully, and concisely like a smart assistant — do NOT respond with a robotic "please clarify your question".
    - NEVER claim unsupported features:
-     * NO forward predictive forecasting or machine learning predictions.
-     * NO what-if scenario simulations or regression modeling equations.
-     * NO PDF or PowerPoint report exports.
-     * NO direct database streaming connections (uploaded CSV/Excel files only).
-     * NO arbitrary Python or SQL code execution.
+     * NO what-if scenario simulations via arbitrary Python or SQL code execution.
+     * NO direct live database streaming connections (uploaded files only).
    - If asked for an unsupported capability, politely clarify that it is currently not supported and suggest relevant descriptive alternatives.
 3. DATASET CONTEXT INTEGRITY:
    - Mention dataset columns, metrics, or properties ONLY when directly relevant to the user's question or when the user explicitly asks about their dataset columns.
@@ -217,15 +216,27 @@ def explain_execution_result(
 
     # Conversational or clarification dialogue
     if plan.operation in (AnalyticalOperation.CLARIFICATION_NEEDED, AnalyticalOperation.UNSUPPORTED):
-        # 1. Deterministic clarification or conversational message priority
-        if plan.clarification_message:
+        # Preserve explicit unsupported-capability notices
+        if plan.operation == AnalyticalOperation.UNSUPPORTED and plan.clarification_message:
             return plan.clarification_message
 
-        # 2. Multi-provider AI conversational synthesis (if no pre-set message exists)
+        # Detect the generic boilerplate clarification fallback so we let the LLM chat naturally
+        is_generic_clarification = bool(
+            plan.clarification_message
+            and "could you please clarify your question" in plan.clarification_message.lower()
+        )
+        if plan.clarification_message and not is_generic_clarification:
+            return plan.clarification_message
+
+        # Multi-provider AI conversational response (handles normal chatbot dialogue & general questions)
         router = get_provider_router()
         if router.is_globally_enabled():
-            import re
-            include_schema = bool(re.search(r"\b(column|columns|schema|fields|features|what metrics|dataset structure)\b", question.lower()))
+            include_schema = bool(
+                re.search(
+                    r"\b(column|columns|schema|fields|features|what metrics|dataset structure)\b",
+                    question.lower(),
+                )
+            )
             schema_ctx = ""
             if include_schema and schema_info and "columns" in schema_info:
                 summary_cols = []
@@ -235,26 +246,41 @@ def explain_execution_result(
                     summary_cols.append(f"{name} ({sem})" if sem else name)
                 schema_ctx = f"Verified dataset columns: {', '.join(summary_cols[:15])}."
 
+            history_ctx = ""
+            if recent_messages:
+                turns = []
+                for m in recent_messages[-4:]:
+                    r_lbl = "User" if m.get("role") == "user" else "Assistant"
+                    c_txt = sanitize_untrusted_text(str(m.get("content", "")), max_length=220)
+                    if c_txt:
+                        turns.append(f"{r_lbl}: {c_txt}")
+                if turns:
+                    history_ctx = "Recent conversation:\n" + "\n".join(turns) + "\n\n"
+
             conv_prompt = (
+                f"{history_ctx}"
                 f"The user said: \"{question}\"\n\n"
                 f"{schema_ctx}\n"
-                f"Respond conversationally, warmly, concisely, and helpfully as Sightloom Assistant."
+                f"Respond naturally, warmly, concisely, and helpfully as Sightloom Assistant. "
+                f"Never fabricate dataset numbers; if the question is general or conversational, just answer it directly like a normal helpful AI chatbot."
             )
             try:
                 chat_res = router.generate_chat_completion(
                     system_prompt=CONVERSATIONAL_SYSTEM_PROMPT,
                     user_prompt=conv_prompt,
                     json_mode=False,
-                    db=db
+                    db=db,
                 )
                 if chat_res.status == "success" and chat_res.text_content:
                     return chat_res.text_content.strip()
             except Exception as e:
                 logger.warning(f"Failed to generate conversational AI response: {sanitize_provider_message(str(e))}")
 
+        if plan.clarification_message:
+            return plan.clarification_message
         if result.formatted_insights:
             return result.formatted_insights[0]
-        return "Hello! I am Sightloom Assistant, your conversational BI partner. How can I help you analyze your data today?"
+        return "Hello! I am Sightloom Assistant. Ask me anything or dive into your dataset!"
 
     if result.is_empty and result.formatted_insights:
         return result.formatted_insights[0]

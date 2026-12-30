@@ -37,7 +37,7 @@ def get_billing_usage(
     plan = _get_user_plan(current_user)
     limits = get_plan_limits(plan)
 
-    dataset_count = db.query(Dataset).filter(Dataset.user_id == current_user.id).count()
+    dataset_count = db.query(Dataset).filter(Dataset.owner_id == current_user.id).count()
     prediction_jobs_count = db.query(PredictionJob).filter(PredictionJob.user_id == current_user.id).count()
 
     return {
