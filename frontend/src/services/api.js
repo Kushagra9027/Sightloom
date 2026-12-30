@@ -40,15 +40,17 @@ export const getStoredToken = () => {
     );
 };
 
-// Helper to set stored token
+// Helper to set stored token (always clears the other storage so a stale token can never shadow the fresh one)
 export const setStoredToken = (token, persist = false) => {
     if (persist) {
         localStorage.setItem("sightloom_token", token);
-        localStorage.removeItem("datavyn_token");
+        sessionStorage.removeItem("sightloom_token");
     } else {
         sessionStorage.setItem("sightloom_token", token);
-        sessionStorage.removeItem("datavyn_token");
+        localStorage.removeItem("sightloom_token");
     }
+    localStorage.removeItem("datavyn_token");
+    sessionStorage.removeItem("datavyn_token");
 };
 
 // Helper to clear stored tokens
@@ -61,8 +63,14 @@ export const clearStoredTokens = () => {
 
 // Attach JWT automatically to outgoing requests
 API.interceptors.request.use((config) => {
+    if (config._freshToken) {
+        config.headers = config.headers || {};
+        config.headers.Authorization = `Bearer ${config._freshToken}`;
+        return config;
+    }
     const token = getStoredToken();
     if (token) {
+        config.headers = config.headers || {};
         config.headers.Authorization = `Bearer ${token}`;
     }
     return config;
@@ -158,6 +166,8 @@ API.interceptors.response.use(
             originalRequest._retry = true;
             try {
                 const newToken = await runSingleFlightRefresh();
+                originalRequest._freshToken = newToken;
+                originalRequest.headers = originalRequest.headers || {};
                 originalRequest.headers.Authorization = `Bearer ${newToken}`;
                 return API(originalRequest);
             } catch (refreshErr) {

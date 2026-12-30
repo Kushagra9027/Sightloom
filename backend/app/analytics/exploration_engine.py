@@ -950,36 +950,61 @@ def execute_distribution_query(df: pd.DataFrame, req: ExploreQueryRequest) -> Di
 
         outliers_count = int(((num_series < lower_whisker) | (num_series > upper_whisker)).sum())
 
-        # Dynamic Histogram Bins (8 - 20 bins) covering the FULL [col_min, col_max] range
-        # so bin counts always sum to 100% of non-missing numeric rows.
-        bins_count = min(max(8, int(np.sqrt(n))), 20)
-        display_min = col_min
-        display_max = col_max
-        if display_min >= display_max:
-            display_max = display_min + 1.0
+        # Discrete integer bar counts when column has <= 12 unique integer values
+        # (prevents fractional bins like "1.15 - 1.30" for e.g. quantity in {1, 2, 3}).
+        unique_count = int(num_series.nunique())
+        is_all_int = bool(np.all(np.isclose(num_series, np.round(num_series), atol=1e-9)))
+        if is_all_int and 1 <= unique_count <= 12:
+            vc = num_series.round().astype(int).value_counts().sort_index()
+            total_hist = int(vc.sum()) if vc.sum() > 0 else 1
+            cum = 0
+            data_points = []
+            for val_int, cnt in vc.items():
+                c = int(cnt)
+                cum += c
+                v = float(val_int)
+                label = str(int(val_int))
+                data_points.append({
+                    "label": label,
+                    "name": label,
+                    "bin_start": v,
+                    "bin_end": v,
+                    "bin_center": v,
+                    "count": c,
+                    "density": round((c / total_hist) * 100, 2),
+                    "cum_pct": round((cum / total_hist) * 100, 2),
+                })
+        else:
+            # Dynamic Histogram Bins (8 - 20 bins) covering the FULL [col_min, col_max] range
+            # so bin counts always sum to 100% of non-missing numeric rows.
+            bins_count = min(max(8, int(np.sqrt(n))), 20)
+            display_min = col_min
+            display_max = col_max
+            if display_min >= display_max:
+                display_max = display_min + 1.0
 
-        counts, edges = np.histogram(num_series, bins=bins_count, range=(display_min, display_max))
-        total_hist = int(counts.sum()) if counts.sum() > 0 else 1
+            counts, edges = np.histogram(num_series, bins=bins_count, range=(display_min, display_max))
+            total_hist = int(counts.sum()) if counts.sum() > 0 else 1
 
-        cum = 0
-        data_points = []
-        for i in range(len(counts)):
-            c = int(counts[i])
-            cum += c
-            b_start = round(float(edges[i]), 2)
-            b_end = round(float(edges[i + 1]), 2)
-            b_center = round((b_start + b_end) / 2, 2)
-            label = f"{_format_num_label(b_start)} - {_format_num_label(b_end)}"
-            data_points.append({
-                "label": label,
-                "name": label,
-                "bin_start": b_start,
-                "bin_end": b_end,
-                "bin_center": b_center,
-                "count": c,
-                "density": round((c / total_hist) * 100, 2),
-                "cum_pct": round((cum / total_hist) * 100, 2)
-            })
+            cum = 0
+            data_points = []
+            for i in range(len(counts)):
+                c = int(counts[i])
+                cum += c
+                b_start = round(float(edges[i]), 2)
+                b_end = round(float(edges[i + 1]), 2)
+                b_center = round((b_start + b_end) / 2, 2)
+                label = f"{_format_num_label(b_start)} - {_format_num_label(b_end)}"
+                data_points.append({
+                    "label": label,
+                    "name": label,
+                    "bin_start": b_start,
+                    "bin_end": b_end,
+                    "bin_center": b_center,
+                    "count": c,
+                    "density": round((c / total_hist) * 100, 2),
+                    "cum_pct": round((cum / total_hist) * 100, 2)
+                })
 
         summary = {
             "column": target_col,

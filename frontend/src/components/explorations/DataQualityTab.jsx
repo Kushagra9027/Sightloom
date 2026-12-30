@@ -99,11 +99,11 @@ export default function DataQualityTab({
     }, [profile, overview, columns, missingPct, duplicatePct, missingVals, duplicateRows]);
 
     return (
-        <div className="space-y-6">
+        <div className="space-y-3">
             {/* Header Quality Health Card */}
-            <div className="grid grid-cols-1 md:grid-cols-4 gap-4">
+            <div className="grid grid-cols-1 md:grid-cols-4 gap-3">
                 {/* Health Meter Card */}
-                <div className="md:col-span-1 p-5 rounded-2xl border border-neutral-200/90 dark:border-[#1A202A] bg-white dark:bg-[#0C0F14] shadow-xs flex flex-col justify-between items-center text-center">
+                <div className="md:col-span-1 p-4 rounded-2xl border border-neutral-200/80 dark:border-white/[0.09] bg-white/80 dark:bg-[rgba(22,28,40,0.58)] backdrop-blur-[12px] flex flex-col justify-between items-center text-center">
                     <span className="text-[11px] font-bold text-neutral-400 uppercase tracking-wider">
                         Dataset Health Index
                     </span>

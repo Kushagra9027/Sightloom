@@ -188,6 +188,25 @@ export default function ExplorationOverviewTab({
 
     // -------------------------------------------------------------------------
     // 1. Fetch Hero Trend (if temporal) or Group Distribution
+    // Single source of truth for aggregation so titles & values always agree.
+    const heroIsAdditive = Boolean(
+        heroMetric || primaryMetricCol
+    ) && /(?:^|_)(amount|total|revenue|sales|profit|cost|qty|quantity|units|count|volume|spend|balance|salary|income|weight|distance|hours|minutes|seconds|fee|tax)(?:$|_)/i.test(
+        String(heroMetric || primaryMetricCol || "")
+    );
+    const heroAggregation = primaryDateCol
+        ? (defaults?.aggregation || (heroIsAdditive ? "sum" : "mean"))
+        : (heroMetric || primaryMetricCol)
+            ? (defaults?.aggregation || (heroIsAdditive ? "sum" : "mean"))
+            : "count";
+    const donutAggregation =
+        primaryMetricCol &&
+        /(?:^|_)(amount|total|revenue|sales|profit|cost|qty|quantity|units|count|volume|spend|balance|salary|income|weight|distance|hours|minutes|seconds|fee|tax)(?:$|_)/i.test(
+            String(primaryMetricCol)
+        )
+            ? "sum"
+            : "count";
+
     // -------------------------------------------------------------------------
     useEffect(() => {
         if (!datasetId) return;
@@ -195,7 +214,6 @@ export default function ExplorationOverviewTab({
         setHeroTrendLoading(true);
 
         const targetMetric = heroMetric || primaryMetricCol;
-        const heroAggregation = primaryDateCol ? (defaults?.aggregation || "mean") : (targetMetric ? "sum" : "count");
 
         if (primaryDateCol && targetMetric) {
             queryDatasetExploration(datasetId, {
@@ -216,12 +234,12 @@ export default function ExplorationOverviewTab({
                     if (isMounted) setHeroTrendLoading(false);
                 });
         } else if (primaryCategoryCol) {
-            // Pure frequency distribution (count) or volume sum
+            // Pure frequency distribution (count) or matched aggregation
             queryDatasetExploration(datasetId, {
                 query_type: "group_comparison",
                 category_column: primaryCategoryCol,
-                metric_column: targetMetric || null,
-                aggregation: targetMetric ? "sum" : "count",
+                metric_column: heroAggregation === "count" ? null : (targetMetric || null),
+                aggregation: heroAggregation,
                 filters: activeFilters
             })
                 .then((res) => {
@@ -239,7 +257,7 @@ export default function ExplorationOverviewTab({
         }
 
         return () => { isMounted = false; };
-    }, [datasetId, primaryDateCol, heroMetric, primaryMetricCol, heroGranularity, primaryCategoryCol, activeFilters, defaults?.aggregation]);
+    }, [datasetId, primaryDateCol, heroMetric, primaryMetricCol, heroGranularity, primaryCategoryCol, activeFilters, heroAggregation]);
 
     // -------------------------------------------------------------------------
     // 2. Fetch Category Composition (Donut) - On non-duplicated dimension
@@ -255,8 +273,8 @@ export default function ExplorationOverviewTab({
         queryDatasetExploration(datasetId, {
             query_type: "composition",
             category_column: donutCategoryCol,
-            metric_column: primaryMetricCol || null,
-            aggregation: primaryMetricCol ? "sum" : "count",
+            metric_column: donutAggregation === "count" ? null : (primaryMetricCol || null),
+            aggregation: donutAggregation,
             filters: activeFilters
         })
             .then((res) => {
@@ -270,7 +288,7 @@ export default function ExplorationOverviewTab({
             });
 
         return () => { isMounted = false; };
-    }, [datasetId, donutCategoryCol, primaryMetricCol, activeFilters]);
+    }, [datasetId, donutCategoryCol, primaryMetricCol, activeFilters, donutAggregation]);
 
     // -------------------------------------------------------------------------
     // 3. Fetch Top Rankings (Horizontal Bars) - Only if category exists
@@ -396,21 +414,33 @@ export default function ExplorationOverviewTab({
             detail: `${totalRows.toLocaleString()} rows across ${totalCols} columns.`
         });
 
-        // KPI 3: Top Category Dominance
-        if (primaryCategoryCol) {
-            const catCol = columns.find((c) => c.column === primaryCategoryCol);
-            const topVal = catCol?.top_values?.[0];
-            const topShare = topVal && totalRows > 0 ? ((topVal.count / totalRows) * 100).toFixed(1) : "0";
+        // KPI 3: Top Category Dominance (never show identifiers or empty 0-row placeholders)
+        const nonIdCatCol =
+            columns.find((c) => {
+                if (c.column !== primaryCategoryCol) return false;
+                const st = String(c.semantic_type || "").toLowerCase();
+                if (st === "identifier" || /(?:^|_)(id|uuid|code|sku)(?:$|_)/i.test(c.column)) return false;
+                return (c.top_values?.[0]?.count || 0) > 0;
+            }) ||
+            columns.find((c) => {
+                const st = String(c.semantic_type || "").toLowerCase();
+                if (st !== "categorical" && st !== "boolean") return false;
+                if (/(?:^|_)(id|uuid|code|sku)(?:$|_)/i.test(c.column)) return false;
+                return (c.top_values?.[0]?.count || 0) > 0;
+            });
+        if (nonIdCatCol) {
+            const topVal = nonIdCatCol.top_values[0];
+            const topShare = totalRows > 0 ? ((topVal.count / totalRows) * 100).toFixed(1) : "0";
             kpiList.push({
                 id: "top-category",
                 aggregation: "MODE / COUNT",
-                columnsUsed: [primaryCategoryCol],
+                columnsUsed: [nonIdCatCol.column],
                 rowCountUsed: totalRows,
-                sql: `SELECT "${primaryCategoryCol}", COUNT(*) AS cnt FROM dataset${whereSql} GROUP BY "${primaryCategoryCol}" ORDER BY cnt DESC LIMIT 1;`,
-                title: `Top ${displayNames[primaryCategoryCol] || primaryCategoryCol.replace(/_/g, " ")}`,
-                value: topVal ? topVal.value : "—",
-                subtitle: `${topShare}% (${topVal?.count?.toLocaleString() || 0} rows)`,
-                detail: `Column '${primaryCategoryCol}' has ${catCol?.unique_count} distinct values. Most frequent: '${topVal?.value}' (${topShare}%).`
+                sql: `SELECT "${nonIdCatCol.column}", COUNT(*) AS cnt FROM dataset${whereSql} GROUP BY "${nonIdCatCol.column}" ORDER BY cnt DESC LIMIT 1;`,
+                title: `Top ${displayNames[nonIdCatCol.column] || nonIdCatCol.column.replace(/_/g, " ")}`,
+                value: topVal.value,
+                subtitle: `${topShare}% (${topVal.count.toLocaleString()} rows)`,
+                detail: `Column '${nonIdCatCol.column}' has ${nonIdCatCol.unique_count} distinct values. Most frequent: '${topVal.value}' (${topShare}%).`
             });
         }
 
@@ -421,10 +451,10 @@ export default function ExplorationOverviewTab({
             columnsUsed: columns.map((c) => c.column),
             rowCountUsed: totalRows,
             penalties: profile.health?.penalties || [],
-            title: "Data health score",
+            title: "Data health",
             value: `${healthScore}/100`,
             subtitle: `${missingPct}% missing, ${dupRows} duplicates`,
-            badge: healthScore >= 80 ? "No issues" : "Needs review",
+            badge: healthScore >= 80 ? "Good" : "Review",
             isHealth: true,
             healthScore,
             detail: `Evaluated from missing cells (${missingPct}%), duplicate rows (${dupRows}), type-inconsistent cells, and measure outliers.`
@@ -511,36 +541,28 @@ export default function ExplorationOverviewTab({
     const hasRankingsData = rankingsList.length > 0;
 
     return (
-        <div className="space-y-4">
-            {/* ------------------------------------------------------------- */}
-            {/* FACTUAL DATASET SUMMARY & DASHBOARD MODE SWITCHER             */}
-            {/* ------------------------------------------------------------- */}
-            <div className="flex flex-wrap items-center justify-between gap-2.5 px-3.5 py-2 rounded-xl border border-neutral-200/90 dark:border-[#1A202A] bg-white dark:bg-[#0C0F14] text-xs">
-                <div className="flex items-center gap-2 min-w-0">
-                    <span className="font-semibold text-neutral-800 dark:text-neutral-200">
-                        {profile?.factual_summary || `${columns.length} columns: ${numericCols.length} numeric, ${categoricalCols.length} categorical, ${temporalCols.length} date, ${Math.max(0, columns.length - numericCols.length - categoricalCols.length - temporalCols.length)} text`}
-                    </span>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-3 text-[11px] text-neutral-500 dark:text-neutral-400">
-                    <span>Shape: <strong className="text-neutral-800 dark:text-neutral-200">{profile?.archetype || "Tabular dataset"}</strong></span>
-                    <SegmentedControl
-                        size="sm"
-                        value={dashboardMode}
-                        onChange={handleDashboardModeChange}
-                        options={[
-                            { value: "general", label: "General", title: "Original deterministic dataset overview" },
-                            { value: "ai", label: "AI Insights", title: "Phase 2.1 AI Adaptive Executive Dashboard" },
-                        ]}
-                    />
-                </div>
+        <div className="space-y-2.5">
+            {/* Slim Mode Switcher */}
+            <div className="flex items-center justify-between gap-2 -mt-1">
+                <span className="text-[11px] text-[var(--text-faint)] truncate">
+                    {adaptiveKpis.kpiList.length} key metrics &middot; {columns.length} columns
+                </span>
+                <SegmentedControl
+                    size="sm"
+                    value={dashboardMode}
+                    onChange={handleDashboardModeChange}
+                    options={[
+                        { value: "general", label: "General", title: "Original deterministic dataset overview" },
+                        { value: "ai", label: "AI Insights", title: "Phase 2.1 AI Adaptive Executive Dashboard" },
+                    ]}
+                />
             </div>
 
             {/* ------------------------------------------------------------- */}
             {/* MODE 2: AI ADAPTIVE EXECUTIVE DASHBOARD (Independent mode)    */}
             {/* ------------------------------------------------------------- */}
-            {showAiDashboard && (
-                <div className="space-y-4">
+            {aiActivated && (
+                <div className={showAiDashboard ? "overview-mode-ai-in space-y-4 block" : "hidden"}>
                     {intelState.loading && !intelState.intelligence && (
                         <div className="p-4 rounded-[var(--radius-xl)] border border-[var(--border)] bg-[var(--surface)] flex items-center gap-3 text-xs text-[var(--text-muted)]">
                             <span className="inline-block w-2.5 h-2.5 rounded-full bg-[var(--accent)] animate-pulse" />
@@ -594,16 +616,24 @@ export default function ExplorationOverviewTab({
             {/* ------------------------------------------------------------- */}
             {/* MODE 1: ORIGINAL GENERAL DASHBOARD (Always preserved)         */}
             {/* ------------------------------------------------------------- */}
-            {showGeneralDashboard && (
-            <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5">
+            <div className={showGeneralDashboard ? "overview-mode-general-in space-y-2.5 block" : "hidden"}>
+            <div className={`grid gap-3 ${
+                adaptiveKpis.kpiList.length >= 5
+                    ? "grid-cols-2 md:grid-cols-3 xl:grid-cols-6"
+                    : adaptiveKpis.kpiList.length === 3
+                        ? "grid-cols-1 sm:grid-cols-3"
+                        : adaptiveKpis.kpiList.length === 2
+                            ? "grid-cols-1 sm:grid-cols-2"
+                            : "grid-cols-2 lg:grid-cols-4"
+            }`}>
                 {adaptiveKpis.kpiList.map((kpi) => (
                     <div
                         key={kpi.id}
                         onClick={() => setKpiModal(kpi)}
-                        className="group relative flex flex-col justify-between p-4 rounded-xl border border-neutral-200/90 dark:border-[#1A202A] bg-white dark:bg-[#0C0F14] hover:border-emerald-500/50 hover:shadow-md dark:hover:shadow-emerald-950/20 transition-all cursor-pointer text-left"
+                        className="group relative flex flex-col justify-between px-3 py-2.5 rounded-xl border border-neutral-200/80 dark:border-white/[0.09] bg-white/80 dark:bg-[rgba(22,28,40,0.55)] backdrop-blur-[12px] hover:border-[var(--accent)]/45 hover:shadow-md dark:hover:shadow-[0_8px_24px_rgba(0,0,0,0.32)] transition-all cursor-pointer text-left"
                     >
                         <div>
-                            <div className="flex items-center justify-between gap-2 mb-1.5">
+                            <div className="flex items-center justify-between gap-2 mb-0.5 h-5">
                                 <span className="text-[11px] font-medium text-[var(--text-muted)] truncate">
                                     {kpi.title}
                                 </span>
@@ -670,7 +700,7 @@ export default function ExplorationOverviewTab({
                                 </div>
                             </div>
 
-                            <div className="flex items-center justify-between gap-2 mt-1">
+                            <div className="flex items-center justify-between gap-2 min-h-[34px]">
                                 <span className={`text-xl sm:text-2xl font-extrabold font-mono tracking-tight ${kpi.isHealth
                                     ? kpi.healthScore >= 80 ? "text-[var(--positive)]" : "text-[var(--warning)]"
                                     : "text-[var(--text)]"
@@ -691,32 +721,31 @@ export default function ExplorationOverviewTab({
                                 )}
                             </div>
 
-                            <p className="text-[11px] text-neutral-500 dark:text-neutral-400 mt-1.5 truncate">
+                            <p className="text-[11px] text-neutral-500 dark:text-neutral-400 mt-0.5 truncate">
                                 {kpi.subtitle}
                             </p>
                         </div>
 
-                        <div className="mt-3 pt-2 border-t border-[var(--border)] flex items-center justify-between text-[11px] text-[var(--text-muted)] group-hover:text-[var(--accent)] transition-colors">
+                        <div className="mt-1.5 pt-1.5 border-t border-[var(--border)] flex items-center justify-between text-[11px] text-[var(--text-muted)] group-hover:text-[var(--accent)] transition-colors">
                             <span>How is this calculated?</span>
                             <span>&rarr;</span>
                         </div>
                     </div>
                 ))}
             </div>
-            )}
 
             {/* ------------------------------------------------------------- */}
             {/* 2. GENERAL DASHBOARD EXECUTIVE ANALYTICAL ROW                 */}
             {/* Dynamic Grid: Suppresses cards that cannot be generated       */}
             {/* ------------------------------------------------------------- */}
             {showGeneralDashboard && (hasHeroData || hasDonutData) && (
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+                <div className="grid grid-cols-1 min-[1150px]:grid-cols-12 gap-5 items-stretch">
                     {/* Hero Primary Visual (Occupies 7 cols if Donut exists, 12 cols if Donut is suppressed) */}
                     {hasHeroData && (
                         <HyperChartCard
                             title={buildChartTitle({
-                                aggregation: primaryDateCol ? (defaults?.aggregation || "mean") : (primaryMetricCol ? (defaults?.aggregation || "sum") : "count"),
-                                measure: heroMetric || primaryMetricCol || "__row_count__",
+                                aggregation: heroAggregation,
+                                measure: heroAggregation === "count" ? "__row_count__" : (heroMetric || primaryMetricCol || "__row_count__"),
                                 groupBy: primaryDateCol ? null : primaryCategoryCol,
                                 timeColumn: primaryDateCol,
                                 filters: activeFilters,
@@ -725,7 +754,7 @@ export default function ExplorationOverviewTab({
                             subtitle={primaryDateCol ? `Grouped by ${heroGranularity}` : `${(heroTrendData?.data_points || []).length} categories`}
                             data={heroTrendData?.data_points}
                             loading={heroTrendLoading}
-                            className={hasDonutData ? "lg:col-span-7" : "lg:col-span-12"}
+                            className={hasDonutData ? "min-[1150px]:col-span-7" : "min-[1150px]:col-span-12"}
                             controls={
                                 <div className="flex items-center gap-1.5 text-xs font-mono">
                                     {primaryDateCol ? (
@@ -835,7 +864,7 @@ export default function ExplorationOverviewTab({
                                         metricName={heroMetric || primaryMetricCol}
                                         layout={heroBarOrientation}
                                         showValuesOnTop={true}
-                                        height={350}
+                                        height={268}
                                     />
                                 )}
                             </div>
@@ -846,8 +875,8 @@ export default function ExplorationOverviewTab({
                     {hasDonutData && (
                         <HyperChartCard
                             title={buildChartTitle({
-                                aggregation: primaryMetricCol ? "sum" : "count",
-                                measure: primaryMetricCol || "__row_count__",
+                                aggregation: donutAggregation,
+                                measure: donutAggregation === "count" ? "__row_count__" : (primaryMetricCol || "__row_count__"),
                                 groupBy: donutCategoryCol,
                                 filters: activeFilters,
                                 displayNames
@@ -855,7 +884,7 @@ export default function ExplorationOverviewTab({
                             subtitle={`Top ${donutData.length} of ${compositionData?.data_points?.length || donutData.length}`}
                             data={donutData}
                             loading={compositionLoading}
-                            className={hasHeroData ? "lg:col-span-5" : "lg:col-span-12"}
+                            className={hasHeroData ? "min-[1150px]:col-span-5" : "min-[1150px]:col-span-12"}
                         >
                             <LiquidDonutChart
                                 data={donutData}
@@ -863,7 +892,7 @@ export default function ExplorationOverviewTab({
                                 metricName={primaryMetricCol}
                                 onSliceClick={(name) => handleDrilldownClick(donutCategoryCol, name)}
                                 activeCategory={activeFilters[donutCategoryCol]?.[0]}
-                                height={240}
+                                height={206}
                             />
                         </HyperChartCard>
                     )}
@@ -875,7 +904,7 @@ export default function ExplorationOverviewTab({
             {/* Only rendered in General mode when data exists                */}
             {/* ------------------------------------------------------------- */}
             {showGeneralDashboard && hasRankingsData && (
-                <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-stretch">
+                <div className="grid grid-cols-1 min-[1150px]:grid-cols-12 gap-5 items-stretch">
                     {/* Horizontal Bar Rankings (8 cols) */}
                     <HyperChartCard
                         title={buildChartTitle({
@@ -888,7 +917,7 @@ export default function ExplorationOverviewTab({
                         subtitle={`Top ${rankingsList.length} of ${rankingData?.data_points?.length || rankingsList.length}`}
                         data={rankingsList}
                         loading={rankingLoading}
-                        className={hasDonutData ? "lg:col-span-8" : "lg:col-span-12"}
+                        className={hasDonutData ? "min-[1150px]:col-span-8" : "min-[1150px]:col-span-12"}
                         controls={
                             <div className="flex flex-wrap items-center gap-1.5 text-xs">
                                 {categoricalCols.length > 1 && (
@@ -1100,7 +1129,7 @@ export default function ExplorationOverviewTab({
                     {hasDonutData && (
                         <div
                             data-chart-surface="card"
-                            className="lg:col-span-4 h-full flex flex-col p-5 rounded-[var(--radius-xl)] border border-[var(--border)] bg-[var(--surface)] gap-3"
+                            className="min-[1150px]:col-span-4 h-full flex flex-col p-5 rounded-[var(--radius-xl)] border border-[var(--border)] bg-[var(--surface)] gap-3"
                         >
                             <div className="flex items-center justify-between">
                                 <div>
@@ -1140,6 +1169,7 @@ export default function ExplorationOverviewTab({
                     )}
                 </div>
             )}
+            </div>
 
             {/* Column types summary strip */}
             <div className="p-3.5 rounded-[var(--radius-xl)] border border-[var(--border)] bg-[var(--surface)]">

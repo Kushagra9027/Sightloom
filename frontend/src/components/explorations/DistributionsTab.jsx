@@ -315,9 +315,9 @@ export default function DistributionsTab({
     }, [selectedFeature, onApplyFilter]);
 
     return (
-        <div className="space-y-5">
+        <div className="space-y-3">
             {/* Feature Selector Toolbar */}
-            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 p-3.5 rounded-2xl border border-neutral-200/90 dark:border-[#1A202A] bg-white dark:bg-[#0C0F14] shadow-xs">
+            <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5 p-3 rounded-2xl border border-neutral-200/80 dark:border-white/[0.09] bg-white/80 dark:bg-[rgba(22,28,40,0.58)] backdrop-blur-[12px]">
                 <div className="flex flex-wrap items-center gap-3">
                     <input
                         type="text"

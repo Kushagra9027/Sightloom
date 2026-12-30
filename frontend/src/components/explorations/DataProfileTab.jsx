@@ -259,11 +259,10 @@ export default function DataProfileTab({
     }, [detailData]);
 
     return (
-        <div className="space-y-4">
+        <div className="space-y-3">
             {/* Top Search & Type Filter Bar */}
             <div
-                className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 p-4 rounded-xl border"
-                style={{ backgroundColor: "var(--surface)", borderColor: "var(--border)" }}
+                className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 p-3 rounded-2xl border border-neutral-200/80 dark:border-white/[0.09] bg-white/80 dark:bg-[rgba(22,28,40,0.58)] backdrop-blur-[12px]"
             >
                 <div className="flex items-center gap-3 flex-1">
                     <div className="relative flex-1 max-w-sm">

@@ -1,5 +1,19 @@
 import React, { useState, useEffect, useMemo, useCallback, useRef, Suspense, lazy } from "react";
-import { Database, Filter, RefreshCw, Download, Keyboard, Upload } from "lucide-react";
+import {
+    Database,
+    Filter,
+    RefreshCw,
+    Download,
+    Keyboard,
+    Upload,
+    LayoutGrid,
+    Table2,
+    BarChart3,
+    ScatterChart,
+    TrendingUp,
+    GitCompare,
+    ShieldCheck
+} from "lucide-react";
 import DatasetPickerState from "./DatasetPickerState";
 import GlobalFilterDrawer from "./GlobalFilterDrawer";
 import CommandPalette from "./CommandPalette";
@@ -591,7 +605,7 @@ export default function ExplorationsWorkspace({
                 if (e.currentTarget === e.target) setIsDraggingFile(false);
             }}
             onDrop={handleDropFile}
-            className="max-w-[1440px] mx-auto w-full space-y-6 relative"
+            className="max-w-[1600px] mx-auto w-full space-y-3 relative overflow-x-clip"
         >
             {/* 1px scroll sentinel for sticky chrome border & compact state */}
             <div ref={sentinelRef} className="h-px w-full pointer-events-none" aria-hidden="true" />
@@ -626,30 +640,28 @@ export default function ExplorationsWorkspace({
                 </div>
             )}
 
-            {/* Sticky Chrome: Global Toolbar + Tab Bar */}
+            {/* Compact Single Glass Header */}
             <div
                 ref={chromeRef}
                 style={{ zIndex: "var(--z-sticky)" }}
-                className={`sticky top-0 -mx-4 sm:-mx-6 md:-mx-8 px-4 sm:px-6 md:px-8 bg-[var(--bg)] pt-3 pb-0 space-y-2 transition-colors ${
-                    isScrolled ? "border-b border-[var(--border)]" : ""
+                className={`sticky top-0 -mx-4 sm:-mx-6 md:-mx-8 px-4 sm:px-6 md:px-8 pt-1.5 pb-1 space-y-1.5 transition-colors ${
+                    isScrolled ? "border-b border-neutral-200/60 dark:border-white/[0.06]" : ""
                 }`}
             >
-                <div className={`rounded-[var(--radius-xl)] border border-[var(--border)] bg-[var(--surface)] transition-all ${
-                    isScrolled ? "px-3 py-2 space-y-2" : "p-3.5 space-y-3"
-                }`}>
-                    <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
-                        {/* Left: Dataset Switcher & Row/Col Chips */}
-                        <div className="flex flex-wrap items-center gap-2">
-                            <div className="flex items-center gap-2">
-                                <span className="flex h-7 w-7 items-center justify-center rounded-[var(--radius-md)] bg-[var(--accent-subtle)] text-[var(--accent)]">
-                                    <Database size={16} strokeWidth={1.5} />
+                <div className="rounded-2xl border border-neutral-200/80 dark:border-white/[0.09] bg-white/75 dark:bg-[rgba(22,28,40,0.62)] backdrop-blur-[14px] shadow-[0_8px_32px_rgba(0,0,0,0.10)] dark:shadow-[0_12px_40px_rgba(0,0,0,0.38)] px-3.5 py-2 space-y-2 transition-all">
+                    <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+                        {/* Left: Dataset Switcher & Compact Metadata Chips */}
+                        <div className="flex flex-wrap items-center gap-2 min-w-0">
+                            <div className="flex items-center gap-2 min-w-0">
+                                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[var(--accent-subtle)] text-[var(--accent)]">
+                                    <Database size={15} strokeWidth={1.6} />
                                 </span>
                                 <Select
                                     size="sm"
                                     value={String(selectedId)}
                                     onChange={(e) => handleSelectDataset(e.target.value)}
                                     aria-label="Select dataset"
-                                    className="max-w-[260px] truncate font-medium"
+                                    className="max-w-[240px] truncate font-medium"
                                 >
                                     {datasets.map((ds) => (
                                         <option key={ds.id} value={String(ds.id)}>
@@ -660,7 +672,7 @@ export default function ExplorationsWorkspace({
                             </div>
 
                             {rowCount != null && (
-                                <span className="px-2 py-0.5 rounded-[var(--radius-sm)] bg-[var(--surface-raised)] border border-[var(--border)] font-mono tabular-nums text-[11px] text-[var(--text-muted)]">
+                                <span className="px-2 py-0.5 rounded-md bg-neutral-100/80 dark:bg-white/[0.05] border border-neutral-200/70 dark:border-white/[0.08] font-mono tabular-nums text-[11px] text-[var(--text-muted)]">
                                     {activeFilterCount > 0 && filteredRowCount != null
                                         ? `${filteredRowCount.toLocaleString()} of ${rowCount.toLocaleString()} rows`
                                         : `${rowCount.toLocaleString()} rows`}
@@ -672,11 +684,38 @@ export default function ExplorationsWorkspace({
                                     onClick={() => handleTabChange("profile")}
                                     title="Open Data Profile"
                                     aria-label="Open Data Profile"
-                                    className="px-2 py-0.5 rounded-[var(--radius-sm)] bg-[var(--surface-raised)] border border-[var(--border)] hover:border-[var(--accent)] font-mono tabular-nums text-[11px] text-[var(--text-muted)] cursor-pointer transition-colors"
+                                    className="px-2 py-0.5 rounded-md bg-neutral-100/80 dark:bg-white/[0.05] border border-neutral-200/70 dark:border-white/[0.08] hover:border-[var(--accent)] font-mono tabular-nums text-[11px] text-[var(--text-muted)] cursor-pointer transition-colors"
                                 >
                                     {colCount.toLocaleString()} cols
                                 </button>
                             )}
+                            {(() => {
+                                const hRaw =
+                                    profile?.health?.score ??
+                                    profile?.overview?.health_score ??
+                                    profile?.health_score ??
+                                    advancedEda?.data_quality?.health_score ??
+                                    advancedEda?.data_quality?.overall_score ??
+                                    profile?.quality_score;
+                                if (hRaw == null || Number.isNaN(Number(hRaw))) return null;
+                                const hVal = Math.round(Number(hRaw));
+                                const tone =
+                                    hVal >= 85
+                                        ? "text-emerald-600 dark:text-emerald-400 border-emerald-500/25 bg-emerald-500/10"
+                                        : hVal >= 65
+                                            ? "text-amber-600 dark:text-amber-400 border-amber-500/25 bg-amber-500/10"
+                                            : "text-rose-600 dark:text-rose-400 border-rose-500/25 bg-rose-500/10";
+                                return (
+                                    <button
+                                        type="button"
+                                        onClick={() => handleTabChange("quality")}
+                                        title="Open Data Quality"
+                                        className={`px-2 py-0.5 rounded-md border font-mono tabular-nums text-[11px] font-medium cursor-pointer transition-opacity hover:opacity-85 ${tone}`}
+                                    >
+                                        Health {hVal}%
+                                    </button>
+                                );
+                            })()}
                         </div>
 
                         {/* Right: Actions (no duplicate theme toggle or search; top bar owns both) */}
@@ -889,36 +928,44 @@ export default function ExplorationsWorkspace({
                     )}
                 </div>
 
-                <div className="flex items-center gap-1 border-b border-[var(--border)] overflow-x-auto no-scrollbar text-xs">
+                {/* Mobile (<700px): Horizontally scrolling glass section bar */}
+                <nav
+                    aria-label="Exploration sections"
+                    className="flex min-[700px]:hidden items-center gap-1 overflow-x-auto overflow-y-hidden [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden rounded-xl border border-neutral-200/80 dark:border-white/[0.09] bg-white/75 dark:bg-[rgba(22,28,40,0.62)] backdrop-blur-[14px] p-1 text-xs"
+                >
                     {[
-                        { id: "overview", label: "Overview" },
-                        { id: "profile", label: "Data Profile" },
-                        { id: "distributions", label: "Distributions" },
-                        { id: "relationships", label: "Relationships" },
-                        { id: "trends", label: "Trends", dot: hasTemporal },
-                        { id: "comparisons", label: "Comparisons" },
-                        { id: "quality", label: "Data Quality" }
+                        { id: "overview", label: "Overview", Icon: LayoutGrid },
+                        { id: "profile", label: "Data Profile", Icon: Table2 },
+                        { id: "distributions", label: "Distributions", Icon: BarChart3 },
+                        { id: "relationships", label: "Relationships", Icon: ScatterChart },
+                        { id: "trends", label: "Trends", Icon: TrendingUp, dot: hasTemporal },
+                        { id: "comparisons", label: "Comparisons", Icon: GitCompare },
+                        { id: "quality", label: "Data Quality", Icon: ShieldCheck }
                     ].map((t) => {
                         const isAct = activeTab === t.id;
+                        const TabIcon = t.Icon;
                         return (
                             <button
                                 key={t.id}
                                 type="button"
                                 onClick={() => handleTabChange(t.id)}
-                                className={`min-h-[44px] sm:min-h-0 px-3.5 py-2.5 font-medium whitespace-nowrap inline-flex items-center gap-2 border-b-2 -mb-px cursor-pointer transition-colors ${isAct
-                                    ? "border-[var(--accent)] text-[var(--text)] font-semibold"
-                                    : "border-transparent text-[var(--text-muted)] hover:text-[var(--text)]"
+                                className={`min-h-[38px] px-3 py-1.5 rounded-lg font-medium whitespace-nowrap inline-flex items-center gap-1.5 shrink-0 cursor-pointer transition-all ${isAct
+                                    ? "bg-[var(--accent)]/15 text-[var(--text)] ring-1 ring-[var(--accent)]/35 font-semibold"
+                                    : "text-[var(--text-muted)] hover:text-[var(--text)] hover:bg-neutral-200/50 dark:hover:bg-white/[0.05]"
                                     }`}
                             >
+                                <TabIcon size={13} strokeWidth={1.7} />
                                 <span>{t.label}</span>
                                 {t.dot && <span className="w-1.5 h-1.5 rounded-full bg-[var(--accent)]" />}
                             </button>
                         );
                     })}
-                </div>
+                </nav>
             </div>
 
-            {/* Active Tab Content */}
+            {/* Active Tab Content + Desktop Floating Right Glass Dock */}
+            <div className="flex items-start gap-3.5 w-full min-w-0">
+                <div className="flex-1 min-w-0">
             {loading && !profile ? (
                 <div className="py-20 flex flex-col items-center justify-center text-xs text-[var(--text-muted)] space-y-3">
                     <div className="w-6 h-6 rounded-full border-2 border-[var(--border-strong)] border-t-[var(--accent)] animate-spin" />
@@ -1057,6 +1104,97 @@ export default function ExplorationsWorkspace({
                     </Suspense>
                 </div>
             )}
+                </div>
+
+                {/* Desktop (>=700px): Premium Animated Floating Glass Dock */}
+                <nav
+                    aria-label="Exploration sections"
+                    className="hidden min-[700px]:flex sticky top-[62px] self-start shrink-0 z-30 flex-col p-2 w-[162px] rounded-2xl border border-neutral-200/80 dark:border-white/[0.09] bg-white/80 dark:bg-[rgba(18,22,32,0.72)] backdrop-blur-[18px] shadow-[0_12px_40px_rgba(0,0,0,0.12)] dark:shadow-[0_20px_52px_rgba(0,0,0,0.52),inset_0_1px_0_rgba(255,255,255,0.08)]"
+                >
+                    <div className="px-2.5 pt-0.5 pb-1.5 flex items-center justify-between border-b border-neutral-200/60 dark:border-white/[0.06] mb-1.5">
+                        <span className="text-[9.5px] font-semibold uppercase tracking-[0.14em] text-[var(--text-faint)]">
+                            Sections
+                        </span>
+                        <span className="text-[9.5px] font-mono text-[var(--text-faint)] tabular-nums">
+                            1–7
+                        </span>
+                    </div>
+
+                    {(() => {
+                        const dockTabs = [
+                            { id: "overview", label: "Overview", Icon: LayoutGrid },
+                            { id: "profile", label: "Data Profile", Icon: Table2 },
+                            { id: "distributions", label: "Distributions", Icon: BarChart3 },
+                            { id: "relationships", label: "Relationships", Icon: ScatterChart },
+                            { id: "trends", label: "Trends", Icon: TrendingUp, dot: hasTemporal },
+                            { id: "comparisons", label: "Comparisons", Icon: GitCompare },
+                            { id: "quality", label: "Data Quality", Icon: ShieldCheck }
+                        ];
+                        const activeIdx = Math.max(0, dockTabs.findIndex((t) => t.id === activeTab));
+                        return (
+                            <div className="relative flex flex-col gap-0.5">
+                                {/* Gliding GPU-accelerated active glass indicator pill */}
+                                <div
+                                    aria-hidden="true"
+                                    style={{
+                                        transform: `translateY(${activeIdx * 36}px)`,
+                                        transition: "transform 280ms cubic-bezier(0.22, 1, 0.36, 1)"
+                                    }}
+                                    className="pointer-events-none absolute left-0 right-0 top-0 h-[34px] rounded-xl bg-[var(--accent)]/[0.13] dark:bg-[linear-gradient(135deg,rgba(139,92,246,0.18)_0%,rgba(34,211,238,0.06)_100%)] border border-[var(--accent)]/35 shadow-[0_0_20px_rgba(139,92,246,0.15),inset_0_1px_0_rgba(255,255,255,0.10)]"
+                                />
+                                {/* Active left accent bar */}
+                                <div
+                                    aria-hidden="true"
+                                    style={{
+                                        transform: `translateY(${activeIdx * 36 + 9}px)`,
+                                        transition: "transform 280ms cubic-bezier(0.22, 1, 0.36, 1)"
+                                    }}
+                                    className="pointer-events-none absolute left-0 top-0 w-[2.5px] h-4 rounded-full bg-[var(--accent)] shadow-[0_0_10px_var(--accent)]"
+                                />
+
+                                {dockTabs.map((t, idx) => {
+                                    const isAct = activeTab === t.id;
+                                    const TabIcon = t.Icon;
+                                    return (
+                                        <button
+                                            key={t.id}
+                                            type="button"
+                                            onClick={() => handleTabChange(t.id)}
+                                            aria-current={isAct ? "page" : undefined}
+                                            className={`group relative z-10 w-full h-[34px] px-2.5 rounded-xl text-[12px] tracking-[-0.01em] whitespace-nowrap flex items-center gap-2.5 cursor-pointer outline-none focus:outline-none focus-visible:ring-1 focus-visible:ring-[var(--accent)]/50 transition-colors duration-150 ${isAct
+                                                ? "text-[var(--text)] font-semibold"
+                                                : "text-[var(--text-muted)] font-medium hover:text-[var(--text)]"
+                                                }`}
+                                        >
+                                            <TabIcon
+                                                size={14}
+                                                strokeWidth={isAct ? 2 : 1.6}
+                                                className={`shrink-0 transition-transform duration-150 group-hover:scale-110 ${isAct
+                                                    ? "text-[var(--accent)]"
+                                                    : "text-[var(--text-faint)] group-hover:text-[var(--text)]"
+                                                    }`}
+                                            />
+                                            <span className="truncate transition-transform duration-150 group-hover:translate-x-[1.5px]">
+                                                {t.label}
+                                            </span>
+                                            {t.dot && !isAct && (
+                                                <span className="ml-auto w-1.5 h-1.5 rounded-full bg-[var(--accent)] shrink-0 animate-pulse" />
+                                            )}
+                                            <span
+                                                className={`ml-auto text-[9.5px] font-mono tabular-nums px-1 py-0.5 rounded bg-neutral-200/70 dark:bg-white/[0.06] text-[var(--text-faint)] transition-opacity duration-150 ${
+                                                    t.dot && !isAct ? "hidden" : isAct ? "opacity-60" : "opacity-0 group-hover:opacity-80"
+                                                }`}
+                                            >
+                                                {idx + 1}
+                                            </span>
+                                        </button>
+                                    );
+                                })}
+                            </div>
+                        );
+                    })()}
+                </nav>
+            </div>
 
             {/* Global Filter Builder Drawer */}
             <GlobalFilterDrawer

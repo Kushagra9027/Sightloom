@@ -916,15 +916,29 @@ export default function PredictiveWorkspace({
                             activeJobResults.primary_metric_value ??
                             activeJobResults.baseline_primary_metric_value;
 
+                        const lowerIsBetter = ["rmse", "mae", "mape", "mse", "logloss", "log_loss"].includes(
+                            String(primaryMetricName).toLowerCase()
+                        );
                         const chartData = candidates
                             .map((c) => ({
-                                name: c.model_name,
+                                name: c.is_baseline ? `${c.model_name} (Baseline)` : c.model_name,
+                                rawName: c.model_name,
                                 score: Number(
                                     (c.aggregate_metrics?.[primaryMetricName] ?? c.primary_metric_value ?? 0).toFixed(4)
                                 ),
                                 isWinner: c.model_name === winnerName,
+                                isBaseline: Boolean(c.is_baseline),
                             }))
-                            .filter((d) => Number.isFinite(d.score));
+                            .filter((d) => Number.isFinite(d.score))
+                            .sort((a, b) => (lowerIsBetter ? a.score - b.score : b.score - a.score));
+
+                        const featureImportances = Array.isArray(activeJobResults.feature_importances)
+                            ? activeJobResults.feature_importances.slice(0, 8)
+                            : [];
+                        const maxImp = featureImportances.reduce(
+                            (acc, item) => Math.max(acc, Math.abs(Number(item.importance_score || 0))),
+                            0
+                        ) || 1;
 
                         return (
                             <div className={`${GLASS_CARD} p-5 sm:p-6 space-y-6`}>
@@ -1029,6 +1043,39 @@ export default function PredictiveWorkspace({
                                     </div>
                                 )}
 
+                                {/* Feature Importance (top drivers) */}
+                                {featureImportances.length > 0 && (
+                                    <div className="rounded-xl border border-neutral-200/70 dark:border-white/[0.08] bg-neutral-50/60 dark:bg-black/25 p-4 space-y-2.5">
+                                        <div className="text-[11px] font-semibold uppercase tracking-[0.1em] text-neutral-500 dark:text-neutral-400">
+                                            Top Feature Drivers
+                                        </div>
+                                        <div className="space-y-2">
+                                            {featureImportances.map((fi) => {
+                                                const val = Math.abs(Number(fi.importance_score || 0));
+                                                const widthPct = Math.max(4, Math.min(100, (val / maxImp) * 100));
+                                                return (
+                                                    <div key={fi.feature_name} className="space-y-1">
+                                                        <div className="flex items-center justify-between text-[11px]">
+                                                            <span className="font-medium text-neutral-800 dark:text-neutral-200 truncate">
+                                                                {fi.feature_name}
+                                                            </span>
+                                                            <span className="font-mono tabular-nums text-neutral-500 dark:text-neutral-400">
+                                                                {val.toFixed(4)}
+                                                            </span>
+                                                        </div>
+                                                        <div className="h-1.5 w-full rounded-full bg-neutral-200/70 dark:bg-white/[0.08] overflow-hidden">
+                                                            <div
+                                                                className="h-full rounded-full bg-sky-500/80 dark:bg-[#38BDF8]"
+                                                                style={{ width: `${widthPct}%` }}
+                                                            />
+                                                        </div>
+                                                    </div>
+                                                );
+                                            })}
+                                        </div>
+                                    </div>
+                                )}
+
                                 {/* Sample Prediction + Interval Range Visual */}
                                 <div className="pt-4 border-t border-neutral-200/70 dark:border-white/[0.08]">
                                     <h4 className="text-sm font-bold text-neutral-950 dark:text-white mb-1">
@@ -1041,22 +1088,51 @@ export default function PredictiveWorkspace({
                                     <form onSubmit={handleRunInference} className="space-y-4">
                                         {selectedObjective !== "time_series" && (
                                             <div className="grid grid-cols-2 sm:grid-cols-3 md:grid-cols-4 gap-3">
-                                                {selectedFeatures.slice(0, 8).map((feat) => (
-                                                    <div key={feat}>
-                                                        <label className="block text-[11px] font-semibold text-neutral-600 dark:text-neutral-300 truncate mb-1">
-                                                            {feat}
-                                                        </label>
-                                                        <input
-                                                            type="text"
-                                                            value={inferenceInputs[feat] || ""}
-                                                            onChange={(e) =>
-                                                                setInferenceInputs({ ...inferenceInputs, [feat]: e.target.value })
-                                                            }
-                                                            placeholder="Value..."
-                                                            className="w-full rounded-lg border border-neutral-200 dark:border-white/[0.1] bg-white/70 dark:bg-white/[0.04] px-3 py-2 text-xs text-neutral-900 dark:text-white outline-none focus:border-sky-500/60"
-                                                        />
-                                                    </div>
-                                                ))}
+                                                {selectedFeatures.slice(0, 8).map((feat) => {
+                                                    const colMeta = (profile?.columns || []).find((c) => c.column === feat);
+                                                    const sem = String(colMeta?.semantic_type || "").toLowerCase();
+                                                    const dtype = String(colMeta?.data_type || "").toLowerCase();
+                                                    const isNum = sem === "numeric" || dtype.includes("int") || dtype.includes("float");
+                                                    const isDate = sem === "datetime" || sem === "temporal" || sem === "date" || dtype.includes("date");
+                                                    const catChoices =
+                                                        !isNum && !isDate && Array.isArray(colMeta?.top_values) && colMeta.top_values.length > 0 && colMeta.top_values.length <= 25
+                                                            ? colMeta.top_values.map((tv) => String(tv.value))
+                                                            : null;
+                                                    return (
+                                                        <div key={feat}>
+                                                            <label className="block text-[11px] font-semibold text-neutral-600 dark:text-neutral-300 truncate mb-1">
+                                                                {feat}
+                                                            </label>
+                                                            {catChoices ? (
+                                                                <GlassSelect
+                                                                    value={inferenceInputs[feat] || ""}
+                                                                    onChange={(e) =>
+                                                                        setInferenceInputs({ ...inferenceInputs, [feat]: e.target.value })
+                                                                    }
+                                                                    className="w-full rounded-lg border border-neutral-200 dark:border-white/[0.1] bg-white/70 dark:bg-white/[0.04] px-3 py-2 text-xs text-neutral-900 dark:text-white outline-none"
+                                                                >
+                                                                    <option value="">Select...</option>
+                                                                    {catChoices.map((ch) => (
+                                                                        <option key={ch} value={ch}>
+                                                                            {ch}
+                                                                        </option>
+                                                                    ))}
+                                                                </GlassSelect>
+                                                            ) : (
+                                                                <input
+                                                                    type={isDate ? "date" : isNum ? "number" : "text"}
+                                                                    step={isNum ? "any" : undefined}
+                                                                    value={inferenceInputs[feat] || ""}
+                                                                    onChange={(e) =>
+                                                                        setInferenceInputs({ ...inferenceInputs, [feat]: e.target.value })
+                                                                    }
+                                                                    placeholder={isNum ? "e.g. 0" : isDate ? "YYYY-MM-DD" : "Value..."}
+                                                                    className="w-full rounded-lg border border-neutral-200 dark:border-white/[0.1] bg-white/70 dark:bg-white/[0.04] px-3 py-2 text-xs text-neutral-900 dark:text-white outline-none focus:border-sky-500/60"
+                                                                />
+                                                            )}
+                                                        </div>
+                                                    );
+                                                })}
                                             </div>
                                         )}
 
@@ -1181,18 +1257,34 @@ export default function PredictiveWorkspace({
                                             </span>
                                         </div>
                                         <p className="text-xs text-neutral-600 dark:text-neutral-400">
-                                            {m.primary_metric_name ? `${m.primary_metric_name}: ` : "Target: "}
-                                            <strong className="font-mono tabular-nums text-neutral-950 dark:text-white">
-                                                {typeof m.primary_metric_value === "number"
-                                                    ? m.primary_metric_value.toFixed(4)
-                                                    : m.target_column}
-                                            </strong>
+                                            Target: <strong className="text-neutral-950 dark:text-white">{m.target_column}</strong>
+                                            {m.primary_metric_name && (
+                                                <>
+                                                    {" · "}
+                                                    <span className="uppercase">{m.primary_metric_name}</span>:{" "}
+                                                    <strong className="font-mono tabular-nums text-neutral-950 dark:text-white">
+                                                        {typeof m.primary_metric_value === "number"
+                                                            ? m.primary_metric_value.toFixed(4)
+                                                            : "—"}
+                                                    </strong>
+                                                </>
+                                            )}
                                         </p>
-                                        {m.artifact_checksum && (
-                                            <p className="text-[10px] font-mono text-neutral-400 dark:text-neutral-500 truncate mt-1">
-                                                SHA-256: {m.artifact_checksum.slice(0, 16)}...
-                                            </p>
-                                        )}
+                                        <div className="flex items-center justify-between gap-2 mt-1.5 text-[10px] font-mono text-neutral-400 dark:text-neutral-500">
+                                            <span>
+                                                {m.created_at
+                                                    ? new Date(m.created_at).toLocaleString(undefined, {
+                                                          month: "short",
+                                                          day: "numeric",
+                                                          hour: "2-digit",
+                                                          minute: "2-digit",
+                                                      })
+                                                    : ""}
+                                            </span>
+                                            {m.artifact_checksum && (
+                                                <span className="truncate">SHA-256: {m.artifact_checksum.slice(0, 12)}</span>
+                                            )}
+                                        </div>
                                     </div>
                                 ))}
                             </div>

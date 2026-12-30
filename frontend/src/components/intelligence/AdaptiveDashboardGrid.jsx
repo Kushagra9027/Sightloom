@@ -38,7 +38,7 @@ function KPISparkline({ points = [], type = "area", gradId, heightClass = "h-11"
                             contentStyle={CHART_SURFACE.tooltipContainer}
                             formatter={(val) => [formatCompactNumber(val), "Value"]}
                         />
-                        <Bar dataKey="value" fill="var(--accent)" radius={[2, 2, 0, 0]} />
+                        <Bar dataKey="value" fill="var(--accent)" radius={[2, 2, 0, 0]} animationDuration={480} animationEasing="ease-out" />
                     </BarChart>
                 </ResponsiveContainer>
             </div>
@@ -66,6 +66,8 @@ function KPISparkline({ points = [], type = "area", gradId, heightClass = "h-11"
                         strokeWidth={1.75}
                         fill={`url(#${gradId})`}
                         dot={false}
+                        animationDuration={500}
+                        animationEasing="ease-out"
                     />
                 </AreaChart>
             </ResponsiveContainer>
@@ -106,7 +108,7 @@ function AdaptiveChartRenderer({ chart, heightClass = "h-64", onOpenDrilldown })
                         <XAxis type="number" dataKey={xk} name={chart.columns?.[0] || "X"} tick={{ fontSize: 10, fill: "var(--text-muted)" }} tickFormatter={formatCompactNumber} />
                         <YAxis type="number" dataKey={yk} name={chart.columns?.[1] || "Y"} tick={{ fontSize: 10, fill: "var(--text-muted)" }} tickFormatter={formatCompactNumber} />
                         <Tooltip contentStyle={CHART_SURFACE.tooltipContainer} />
-                        <Scatter data={pts} fill="var(--accent)" fillOpacity={0.78} />
+                        <Scatter data={pts} fill="var(--accent)" fillOpacity={0.78} animationDuration={500} animationEasing="ease-out" />
                     </ScatterChart>
                 </ResponsiveContainer>
             </div>
@@ -122,7 +124,7 @@ function AdaptiveChartRenderer({ chart, heightClass = "h-64", onOpenDrilldown })
                         <XAxis dataKey={xk} tick={{ fontSize: 10, fill: "var(--text-muted)" }} minTickGap={18} />
                         <YAxis tick={{ fontSize: 10, fill: "var(--text-muted)" }} tickFormatter={formatCompactNumber} />
                         <Tooltip contentStyle={CHART_SURFACE.tooltipContainer} />
-                        <Line type="monotone" dataKey={yk} stroke="var(--accent)" strokeWidth={2} dot={false} />
+                        <Line type="monotone" dataKey={yk} stroke="var(--accent)" strokeWidth={2} dot={false} animationDuration={520} animationEasing="ease-out" />
                     </LineChart>
                 </ResponsiveContainer>
             </div>
@@ -144,7 +146,7 @@ function AdaptiveChartRenderer({ chart, heightClass = "h-64", onOpenDrilldown })
                         <XAxis dataKey={xk} tick={{ fontSize: 10, fill: "var(--text-muted)" }} minTickGap={18} />
                         <YAxis tick={{ fontSize: 10, fill: "var(--text-muted)" }} tickFormatter={formatCompactNumber} />
                         <Tooltip contentStyle={CHART_SURFACE.tooltipContainer} />
-                        <Area type="monotone" dataKey={yk} stroke="var(--accent)" strokeWidth={2} fill={`url(#${gradId})`} />
+                        <Area type="monotone" dataKey={yk} stroke="var(--accent)" strokeWidth={2} fill={`url(#${gradId})`} animationDuration={520} animationEasing="ease-out" />
                     </AreaChart>
                 </ResponsiveContainer>
             </div>
@@ -160,7 +162,7 @@ function AdaptiveChartRenderer({ chart, heightClass = "h-64", onOpenDrilldown })
                         <XAxis type="number" tick={{ fontSize: 10, fill: "var(--text-muted)" }} tickFormatter={formatCompactNumber} />
                         <YAxis type="category" dataKey={xk} width={96} tick={{ fontSize: 10, fill: "var(--text-muted)" }} />
                         <Tooltip contentStyle={CHART_SURFACE.tooltipContainer} />
-                        <Bar dataKey={yk} fill="var(--chart-1, var(--accent))" radius={[0, 4, 4, 0]} />
+                        <Bar dataKey={yk} fill="var(--chart-1, var(--accent))" radius={[0, 4, 4, 0]} animationDuration={520} animationEasing="ease-out" />
                     </BarChart>
                 </ResponsiveContainer>
             </div>
@@ -175,7 +177,7 @@ function AdaptiveChartRenderer({ chart, heightClass = "h-64", onOpenDrilldown })
                     <XAxis dataKey={xk} tick={{ fontSize: 10, fill: "var(--text-muted)" }} minTickGap={14} />
                     <YAxis tick={{ fontSize: 10, fill: "var(--text-muted)" }} tickFormatter={formatCompactNumber} />
                     <Tooltip contentStyle={CHART_SURFACE.tooltipContainer} />
-                    <Bar dataKey={yk} fill="var(--chart-1, var(--accent))" radius={[4, 4, 0, 0]} />
+                    <Bar dataKey={yk} fill="var(--chart-1, var(--accent))" radius={[4, 4, 0, 0]} animationDuration={520} animationEasing="ease-out" />
                 </BarChart>
             </ResponsiveContainer>
         </div>
@@ -234,32 +236,54 @@ export default function AdaptiveDashboardGrid({
 
     return (
         <div className="space-y-4">
-            {/* Prioritization Context Header */}
+            {/* Prioritization Context Header / Hero Executive Brief */}
             {(overview?.layout_rationale || overview?.hero_finding_summary) && (
-                <div className="p-3 rounded-[var(--radius-xl)] border border-[var(--border)] bg-[var(--surface)] space-y-1">
-                    <div className="flex flex-wrap items-center justify-between gap-2">
-                        <span className="inline-flex items-center gap-1.5 text-[11px] font-mono uppercase tracking-wider text-[var(--accent)]">
-                            <Sparkles size={12} />
-                            Adaptive Executive Dashboard ({overview.selection_strategy || "importance_ranked"})
+                <div className="relative overflow-hidden p-5 rounded-2xl border border-neutral-200/80 dark:border-white/[0.10] bg-white/80 dark:bg-[rgba(18,22,32,0.68)] backdrop-blur-[16px] shadow-[0_12px_36px_rgba(0,0,0,0.06)] dark:shadow-[0_20px_50px_rgba(0,0,0,0.42),inset_0_1px_0_rgba(255,255,255,0.08)] space-y-2.5">
+                    <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white/30 to-transparent"
+                    />
+                    <div
+                        aria-hidden="true"
+                        className="pointer-events-none absolute -top-20 -right-16 h-44 w-44 rounded-full bg-[var(--accent)]/12 blur-3xl"
+                    />
+                    <div className="relative flex flex-wrap items-center justify-between gap-2.5">
+                        <span className="inline-flex items-center gap-2 text-[11px] font-semibold uppercase tracking-[0.12em] text-[var(--accent)]">
+                            <Sparkles size={13} strokeWidth={2} />
+                            Executive Brief
                         </span>
                         {overview.priority_metrics?.length > 0 && (
-                            <span className="text-[11px] font-mono text-[var(--text-faint)]">
-                                Priority metrics: {overview.priority_metrics.join(", ")}
-                            </span>
+                            <div className="flex flex-wrap items-center gap-1.5">
+                                {overview.priority_metrics.slice(0, 4).map((m) => (
+                                    <span
+                                        key={m}
+                                        className="px-2 py-0.5 rounded-full text-[11px] font-medium bg-neutral-100/90 dark:bg-white/[0.06] border border-neutral-200/70 dark:border-white/[0.08] text-[var(--text-muted)]"
+                                    >
+                                        {m}
+                                    </span>
+                                ))}
+                            </div>
                         )}
                     </div>
                     {overview.hero_finding_summary && (
-                        <p className="text-xs text-[var(--text)] leading-relaxed">
-                            <span className="font-semibold">Headline pattern: </span>
+                        <p className="relative text-[15px] sm:text-[17px] font-medium text-[var(--text)] leading-[1.55] tracking-[-0.015em] max-w-4xl">
                             {overview.hero_finding_summary}
                         </p>
                     )}
                 </div>
             )}
 
-            {/* 1. Importance-Ranked KPI Cards with Mini-Charts & Interactive Detail View */}
+            {/* 1. Importance-Ranked KPI Cards with Big Executive Numbers & Glass Depth */}
             {kpis.length > 0 && (
-                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
+                <div className={`grid gap-3 ${
+                    kpis.length === 5
+                        ? "grid-cols-2 sm:grid-cols-3 min-[1180px]:grid-cols-5"
+                        : kpis.length === 3
+                            ? "grid-cols-1 sm:grid-cols-3"
+                            : kpis.length === 2
+                                ? "grid-cols-1 sm:grid-cols-2"
+                                : "grid-cols-1 sm:grid-cols-2 lg:grid-cols-4"
+                }`}>
                     {kpis.map((kpi, idx) => (
                         <div
                             key={kpi.id}
@@ -268,33 +292,37 @@ export default function AdaptiveDashboardGrid({
                                 setSqlCopied(false);
                                 setSelectedKpi(kpi);
                             }}
-                            className="group p-3.5 rounded-[var(--radius-xl)] border border-[var(--border)] bg-[var(--surface)] hover:border-[var(--accent)] transition-colors flex flex-col justify-between gap-2 cursor-pointer text-left"
+                            className="group relative overflow-hidden p-4 rounded-2xl border border-neutral-200/80 dark:border-white/[0.09] bg-white/80 dark:bg-[rgba(18,22,32,0.62)] backdrop-blur-[14px] hover:border-[var(--accent)]/50 hover:-translate-y-[1px] hover:shadow-[0_14px_34px_rgba(0,0,0,0.10)] dark:hover:shadow-[0_18px_42px_rgba(0,0,0,0.45),0_0_24px_rgba(139,92,246,0.08)] transition-all duration-200 flex flex-col justify-between gap-2.5 cursor-pointer text-left"
                         >
-                            <div className="space-y-1">
+                            <div
+                                aria-hidden="true"
+                                className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white/20 to-transparent"
+                            />
+                            <div className="space-y-1.5">
                                 <div className="flex items-center justify-between gap-2">
-                                    <span className="text-[11px] font-medium text-[var(--text-muted)] truncate">
+                                    <span className="text-[12.5px] font-medium text-[var(--text-muted)] truncate">
                                         {kpi.label}
                                     </span>
-                                    <div className="flex items-center gap-1 shrink-0">
+                                    <div className="flex items-center gap-1.5 shrink-0">
                                         {kpi.badge && (
-                                            <span className="text-[10px] font-mono px-1.5 py-0.5 rounded bg-[var(--surface-raised)] border border-[var(--border)] text-[var(--accent)]">
+                                            <span className="text-[10.5px] font-medium px-2 py-0.5 rounded-full bg-[var(--accent)]/10 border border-[var(--accent)]/25 text-[var(--accent)]">
                                                 {kpi.badge}
                                             </span>
                                         )}
-                                        <span className="text-[10px] font-mono text-[var(--text-faint)]">
+                                        <span className="text-[10.5px] font-mono text-[var(--text-faint)] tabular-nums">
                                             #{idx + 1}
                                         </span>
                                     </div>
                                 </div>
 
                                 <div className="flex items-baseline justify-between gap-2">
-                                    <span className="text-xl font-bold font-mono tabular-nums text-[var(--text)]">
+                                    <span className="text-[28px] sm:text-[32px] font-bold font-mono tabular-nums tracking-[-0.03em] leading-none text-[var(--text)]">
                                         {kpi.formatted_value}
                                     </span>
                                     {kpi.comparison_text && (
                                         <span
-                                            className={`text-[10px] font-mono ${
-                                                (kpi.comparison_delta ?? 0) >= 0 ? "text-[var(--success)]" : "text-[var(--warning)]"
+                                            className={`text-[11px] font-mono font-medium ${
+                                                (kpi.comparison_delta ?? 0) >= 0 ? "text-emerald-600 dark:text-emerald-400" : "text-amber-600 dark:text-amber-400"
                                             }`}
                                         >
                                             {kpi.comparison_text}
@@ -308,16 +336,17 @@ export default function AdaptiveDashboardGrid({
                                     points={kpi.sparkline_data}
                                     type={kpi.sparkline_type || "area"}
                                     gradId={`kpi_${baseId}_${idx}`}
+                                    heightClass="h-12"
                                 />
                             )}
 
-                            <div className="space-y-1 pt-1 border-t border-[var(--border)]">
-                                <p className="text-[11px] text-[var(--text-muted)] line-clamp-2">
+                            <div className="space-y-1.5 pt-2 border-t border-neutral-200/70 dark:border-white/[0.07]">
+                                <p className="text-[12px] text-[var(--text-muted)] leading-snug line-clamp-2">
                                     {kpi.why_important || kpi.explanation}
                                 </p>
-                                <div className="flex items-center justify-between gap-2 text-[10px] font-mono">
-                                    <span className="inline-flex items-center gap-1 text-[var(--text-faint)] group-hover:text-[var(--accent)] truncate">
-                                        <Info size={10} />
+                                <div className="flex items-center justify-between gap-2 text-[11px] font-medium">
+                                    <span className="inline-flex items-center gap-1 text-[var(--text-faint)] group-hover:text-[var(--accent)] transition-colors truncate">
+                                        <Info size={11} />
                                         Inspect metric
                                     </span>
                                     {onNavigateTab && kpi.drilldown_tab && (

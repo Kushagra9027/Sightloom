@@ -163,16 +163,83 @@ def _extract_date_filters(q_lower: str, date_cols: List[str]) -> Tuple[List[Quer
 
 def find_matching_column(candidate_cols: List[str], text: str) -> Optional[str]:
     """
-    Finds best matching column name in text using length-descending order
-    and word-boundary checks to prevent substring false-positives (e.g. 'sales' matching 'total_sales').
+    Finds best matching column name in text using:
+    1. Exact word-boundary match (length-descending to prefer 'total_sales' over 'sales').
+    2. Singular/plural tolerant match ('products' -> 'product', 'categories' -> 'category').
+    3. Meaningful token overlap ('item price' -> 'item_price' or 'unit_price').
     """
+    if not candidate_cols or not text:
+        return None
+    text_l = text.lower()
     for col in sorted(candidate_cols, key=len, reverse=True):
         col_l = col.lower()
-        if re.search(rf"\b{re.escape(col_l)}\b", text):
+        if re.search(rf"\b{re.escape(col_l)}\b", text_l):
             return col
-        if len(col_l) > 2 and col_l in text:
+        spaced = col_l.replace("_", " ")
+        if spaced != col_l and re.search(rf"\b{re.escape(spaced)}\b", text_l):
             return col
-    return None
+
+    # Singular/plural stem match
+    for col in sorted(candidate_cols, key=len, reverse=True):
+        col_l = col.lower()
+        forms = {col_l, col_l + "s", col_l + "es"}
+        if col_l.endswith("y") and len(col_l) > 2:
+            forms.add(col_l[:-1] + "ies")
+        for f in forms:
+            if re.search(rf"\b{re.escape(f)}\b", text_l):
+                return col
+
+    # Token overlap match (score by number of matching significant tokens)
+    stop = {"by", "of", "in", "for", "the", "a", "an", "and", "or", "total", "avg", "average", "mean", "sum", "top", "bottom", "highest", "lowest", "what", "which", "is", "are", "with"}
+    q_tokens = {t.rstrip("s") for t in re.findall(r"[a-z0-9]+", text_l) if t not in stop and len(t) > 1}
+    best_col = None
+    best_score = 0
+    for col in candidate_cols:
+        c_tokens = {t.rstrip("s") for t in re.findall(r"[a-z0-9]+", col.lower()) if t not in stop and len(t) > 1}
+        if not c_tokens:
+            continue
+        overlap = len(q_tokens & c_tokens)
+        if overlap > best_score:
+            best_score = overlap
+            best_col = col
+    return best_col if best_score > 0 else None
+
+
+def _extract_value_filters(
+    question: str,
+    schema_info: Dict[str, Any],
+) -> List[QueryFilter]:
+    """Match literal categorical/ID values mentioned in the question against column sample/top values."""
+    q_lower = question.lower()
+    filters: List[QueryFilter] = []
+    seen_cols = set()
+
+    raw_cols = schema_info.get("columns", []) if isinstance(schema_info, dict) else []
+    for col_meta in raw_cols:
+        if not isinstance(col_meta, dict):
+            continue
+        col_name = col_meta.get("name")
+        if not col_name or col_name in seen_cols:
+            continue
+        sem = str(col_meta.get("semantic_type", "")).lower()
+        if sem in ("numeric", "datetime", "temporal", "date"):
+            continue
+        candidates: List[str] = []
+        for tv in col_meta.get("top_values") or []:
+            val = tv.get("value") if isinstance(tv, dict) else tv
+            if val is not None and str(val).strip():
+                candidates.append(str(val).strip())
+        for sv in col_meta.get("sample_values") or []:
+            if sv is not None and str(sv).strip():
+                candidates.append(str(sv).strip())
+        for val_str in sorted(set(candidates), key=len, reverse=True):
+            if len(val_str) < 2 and not re.search(rf"\bcategory\s+{re.escape(val_str.lower())}\b", q_lower):
+                continue
+            if re.search(rf"(?<![a-z0-9_]){re.escape(val_str.lower())}(?![a-z0-9_])", q_lower):
+                filters.append(QueryFilter(column=col_name, operator=FilterOperator.EQ, value=val_str))
+                seen_cols.add(col_name)
+                break
+    return filters
 
 
 def _extract_recent_context_columns(
@@ -597,69 +664,26 @@ def generate_heuristic_plan(
                 confidence=0.85
             )
 
-    # Average / Mean
-    if re.search(r"\b(average|mean|avg)\b", q_lower):
-        target = find_matching_column(num_cols, q_lower) or default_num
-        date_filters, date_err = _extract_date_filters(q_lower, date_cols)
-        if date_err:
+    # Period Peak/Bottom Ranking (e.g. "Which month had the highest revenue?", "lowest quarter by sales")
+    if date_cols and re.search(r"\b(which|what)\s+(month|quarter|year|week|day)\b", q_lower) and re.search(r"\b(highest|lowest|best|worst|most|least|peak|top|bottom)\b", q_lower):
+        gran_m = re.search(r"\b(month|quarter|year|week|day)\b", q_lower)
+        gran = gran_m.group(1) if gran_m else "month"
+        target_m = find_matching_column(num_cols, q_lower) or default_num
+        is_low = bool(re.search(r"\b(lowest|worst|least|bottom)\b", q_lower))
+        if target_m:
             return StructuredQueryPlan(
-                operation=AnalyticalOperation.UNSUPPORTED,
-                unsupported_reason=date_err,
-                confidence=0.95
-            )
-
-        # Check for grouping
-        group_col = find_matching_column(cat_cols, q_lower)
-        group = [group_col] if group_col else None
-
-        if group:
-            return StructuredQueryPlan(
-                operation=AnalyticalOperation.GROUP_BY_AGGREGATION,
-                target_column=target,
-                group_by=group,
-                aggregation=AggregationFunction.MEAN,
-                filters=date_filters,
-                confidence=0.8
-            )
-        return StructuredQueryPlan(
-            operation=AnalyticalOperation.MEAN,
-            target_column=target,
-            filters=date_filters,
-            confidence=0.85
-        )
-
-    # Total / Sum
-    if re.search(r"\b(total|sum|aggregate)\b", q_lower):
-        target = find_matching_column(num_cols, q_lower) or default_num
-        date_filters, date_err = _extract_date_filters(q_lower, date_cols)
-        if date_err:
-            return StructuredQueryPlan(
-                operation=AnalyticalOperation.UNSUPPORTED,
-                unsupported_reason=date_err,
-                confidence=0.95
-            )
-
-        # Check for grouping
-        group_col = find_matching_column(cat_cols, q_lower)
-        group = [group_col] if group_col else None
-
-        if group:
-            return StructuredQueryPlan(
-                operation=AnalyticalOperation.GROUP_BY_AGGREGATION,
-                target_column=target,
-                group_by=group,
+                operation=AnalyticalOperation.TIME_AGGREGATION,
+                target_column=target_m,
+                time_column=date_cols[0],
+                time_granularity=gran,
                 aggregation=AggregationFunction.SUM,
-                filters=date_filters,
-                confidence=0.85
+                sort_order="asc" if is_low else "desc",
+                limit=1,
+                filters=_extract_value_filters(question, schema_info),
+                confidence=0.92,
             )
-        return StructuredQueryPlan(
-            operation=AnalyticalOperation.SUM,
-            target_column=target,
-            filters=date_filters,
-            confidence=0.85
-        )
 
-    # Top-N / Bottom-N Queries (Observations vs Group Aggregations)
+    # Top-N / Bottom-N Queries (checked BEFORE standalone SUM/MEAN so "Top 5 product_id by total quantity" ranks groups!)
     is_top_query = bool(re.search(r"\b(top|highest|peak|most|leading|best)\b", q_lower))
     is_bottom_query = bool(re.search(r"\b(bottom|lowest|least|worst)\b", q_lower))
 
@@ -673,8 +697,9 @@ def generate_heuristic_plan(
         elif limit_val < 1:
             limit_val = 10
 
+        groupable_cols = list(dict.fromkeys(cat_cols + [c for c in id_cols if c in q_lower]))
         num_target = find_matching_column(num_cols, q_lower) or ctx_num
-        cat_target = find_matching_column(cat_cols, q_lower) or ctx_cat
+        cat_target = find_matching_column(groupable_cols, q_lower) or ctx_cat
 
         if not num_target and not cat_target and len(eligible_metrics) > 1:
             return StructuredQueryPlan(
@@ -689,45 +714,114 @@ def generate_heuristic_plan(
         num_target = num_target or default_num
 
         is_explicit_obs = bool(re.search(r"\b(observations?|values?|records?|rows?|drivers?|cases?|instances?)\b", q_lower))
+        agg_fn = AggregationFunction.MEAN if re.search(r"\b(average|mean|avg)\b", q_lower) else AggregationFunction.SUM
+        val_filters = _extract_value_filters(question, schema_info)
 
-        # Branch 1: Explicit Group Aggregation (e.g. "which category performed best", "highest revenue category", "top categories by sales")
         if cat_target and not is_explicit_obs:
             if num_target:
                 return StructuredQueryPlan(
                     operation=AnalyticalOperation.HIGHEST_LOWEST_GROUPS,
                     target_column=num_target,
                     group_by=[cat_target],
-                    aggregation=AggregationFunction.SUM,
+                    aggregation=agg_fn,
                     sort_order="asc" if is_bottom_query else "desc",
                     limit=limit_val,
-                    confidence=0.9
+                    filters=val_filters,
+                    confidence=0.92,
                 )
-            else:
-                return StructuredQueryPlan(
-                    operation=AnalyticalOperation.TOP_N_CATEGORIES,
-                    target_column=cat_target,
-                    limit=limit_val,
-                    confidence=0.85
-                )
+            return StructuredQueryPlan(
+                operation=AnalyticalOperation.TOP_N_CATEGORIES,
+                target_column=cat_target,
+                limit=limit_val,
+                filters=val_filters,
+                confidence=0.88,
+            )
 
-        # Branch 2: Observation-Level Ranking (e.g. "highest observations in fixed_acidity", "top 5 values of alcohol", "lowest observations in chlorides")
         if num_target:
             return StructuredQueryPlan(
                 operation=AnalyticalOperation.BOTTOM_N_OBSERVATIONS if is_bottom_query else AnalyticalOperation.TOP_N_OBSERVATIONS,
                 target_column=num_target,
                 sort_order="asc" if is_bottom_query else "desc",
                 limit=limit_val,
-                confidence=0.9
+                filters=val_filters,
+                confidence=0.9,
             )
 
-        # Branch 3: Categorical Top-N (e.g. "top 5 categories in status")
-        if cat_target:
+    # Average / Mean (with value + date filter support and explicit "by <group>")
+    if re.search(r"\b(average|mean|avg)\b", q_lower):
+        target = find_matching_column(num_cols, q_lower) or default_num
+        date_filters, date_err = _extract_date_filters(q_lower, date_cols)
+        if date_err:
             return StructuredQueryPlan(
-                operation=AnalyticalOperation.TOP_N_CATEGORIES,
-                target_column=cat_target,
-                limit=limit_val,
-                confidence=0.8
+                operation=AnalyticalOperation.UNSUPPORTED,
+                unsupported_reason=date_err,
+                confidence=0.95
             )
+        val_filters = _extract_value_filters(question, schema_info)
+        all_filters = date_filters + val_filters
+        filtered_cols = {f.column for f in val_filters}
+
+        group_col = None
+        by_match = re.search(r"\bby\s+([a-zA-Z0-9_\s]+?)(?:\s+(?:in|for|where|with)\b|$)", q_lower)
+        if by_match:
+            group_col = find_matching_column(cat_cols + id_cols, by_match.group(1))
+        if not group_col and not val_filters:
+            group_col = find_matching_column([c for c in cat_cols if c not in filtered_cols], q_lower)
+        group = [group_col] if group_col else None
+
+        if group:
+            return StructuredQueryPlan(
+                operation=AnalyticalOperation.GROUP_BY_AGGREGATION,
+                target_column=target,
+                group_by=group,
+                aggregation=AggregationFunction.MEAN,
+                filters=all_filters,
+                confidence=0.88
+            )
+        return StructuredQueryPlan(
+            operation=AnalyticalOperation.MEAN,
+            target_column=target,
+            filters=all_filters,
+            confidence=0.88
+        )
+
+    # Total / Sum (with value + date filter support and explicit "by <group>")
+    if re.search(r"\b(total|sum|aggregate)\b", q_lower):
+        target = find_matching_column(num_cols, q_lower) or default_num
+        date_filters, date_err = _extract_date_filters(q_lower, date_cols)
+        if date_err:
+            return StructuredQueryPlan(
+                operation=AnalyticalOperation.UNSUPPORTED,
+                unsupported_reason=date_err,
+                confidence=0.95
+            )
+        val_filters = _extract_value_filters(question, schema_info)
+        all_filters = date_filters + val_filters
+        filtered_cols = {f.column for f in val_filters}
+
+        group_col = None
+        by_match = re.search(r"\bby\s+([a-zA-Z0-9_\s]+?)(?:\s+(?:in|for|where|with)\b|$)", q_lower)
+        if by_match:
+            group_col = find_matching_column(cat_cols + id_cols, by_match.group(1))
+        if not group_col and not val_filters:
+            group_col = find_matching_column([c for c in cat_cols if c not in filtered_cols], q_lower)
+        group = [group_col] if group_col else None
+
+        if group:
+            return StructuredQueryPlan(
+                operation=AnalyticalOperation.GROUP_BY_AGGREGATION,
+                target_column=target,
+                group_by=group,
+                aggregation=AggregationFunction.SUM,
+                filters=all_filters,
+                confidence=0.88
+            )
+        return StructuredQueryPlan(
+            operation=AnalyticalOperation.SUM,
+            target_column=target,
+            filters=all_filters,
+            confidence=0.88
+        )
 
     # General row count fallback
     if re.search(r"\b(rows?|records?|how many)\b", q_lower):
