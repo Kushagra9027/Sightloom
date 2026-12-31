@@ -1,20 +1,10 @@
 import React from "react";
 import { RefreshCw, Cpu } from "lucide-react";
-import { Button, Skeleton } from "../ui";
+import { Button } from "../ui";
+import BinaryDecodeStatus from "../common/BinaryDecodeStatus";
 
 export function IntelligenceLoadingState() {
-    return (
-        <div className="p-5 rounded-2xl border border-neutral-200/80 dark:border-white/[0.09] bg-white/80 dark:bg-[rgba(18,22,32,0.62)] backdrop-blur-[14px] space-y-4">
-            <div className="flex items-center justify-between">
-                <Skeleton className="h-5 w-56" />
-                <Skeleton className="h-8 w-28" />
-            </div>
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-3.5">
-                <Skeleton className="h-24 w-full rounded-xl" />
-                <Skeleton className="h-24 w-full rounded-xl" />
-            </div>
-        </div>
-    );
+    return <BinaryDecodeStatus className="py-20" />;
 }
 
 export default function IntelligenceStatusBar({
@@ -27,8 +17,9 @@ export default function IntelligenceStatusBar({
     const { status, is_cached, model_used, budget, execution_time_ms } = intelligence;
 
     return (
-        <div className="relative overflow-hidden flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-2xl border border-neutral-200/80 dark:border-white/[0.09] bg-white/80 dark:bg-[rgba(18,22,32,0.62)] backdrop-blur-[14px] shadow-[0_8px_28px_rgba(0,0,0,0.06)] dark:shadow-[0_12px_36px_rgba(0,0,0,0.32),inset_0_1px_0_rgba(255,255,255,0.06)]">
-            <div className="flex flex-wrap items-center gap-2.5 text-[12.5px] text-[var(--text-muted)]">
+        <div className="relative overflow-hidden flex flex-wrap items-center justify-between gap-3 px-4 py-2.5 rounded-[20px] border border-white/80 dark:border-white/[0.08] bg-white/62 dark:bg-[rgba(13,17,26,0.52)] backdrop-blur-[28px] backdrop-saturate-[190%] shadow-[0_10px_32px_rgba(15,23,42,0.05),inset_0_1px_0_rgba(255,255,255,0.75)] dark:shadow-[0_18px_46px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.10)]">
+            <div aria-hidden="true" className="pointer-events-none absolute inset-x-10 top-0 h-px bg-gradient-to-r from-transparent via-[var(--accent)]/40 to-transparent" />
+            <div className="relative flex flex-wrap items-center gap-2.5 text-[12.5px] text-[var(--text-muted)]">
                 <span className="inline-flex h-6 w-6 items-center justify-center rounded-lg bg-[var(--accent)]/15 text-[var(--accent)] shrink-0">
                     <Cpu size={13} strokeWidth={1.8} />
                 </span>

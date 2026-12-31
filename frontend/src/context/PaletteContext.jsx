@@ -4,9 +4,9 @@ import { getUserPreferences, updateUserPreferences, getStoredToken } from "../se
 import { useTheme } from "./ThemeContext";
 
 const PaletteContext = createContext({
-    paletteId: "spectrum",
-    activePalette: BUILTIN_PALETTES.spectrum,
-    activeTokens: BUILTIN_PALETTES.spectrum.dark,
+    paletteId: "sightloom-default",
+    activePalette: BUILTIN_PALETTES["sightloom-default"],
+    activeTokens: BUILTIN_PALETTES["sightloom-default"].dark,
     allPalettes: Object.values(BUILTIN_PALETTES),
     customPalettes: [],
     cardPalettes: {},
@@ -14,7 +14,7 @@ const PaletteContext = createContext({
     saveCustomPalette: () => {},
     deleteCustomPalette: () => {},
     restoreDefaultPalettes: () => {},
-    getCardPalette: () => BUILTIN_PALETTES.spectrum,
+    getCardPalette: () => BUILTIN_PALETTES["sightloom-default"],
     setCardPalette: () => {},
     effectiveChartTheme: "dark"
 });
@@ -36,9 +36,9 @@ export function PaletteProvider({ children }) {
     const [paletteId, setPaletteIdState] = useState(() => {
         try {
             const urlPal = typeof window !== "undefined" ? new URLSearchParams(window.location.search).get("palette") : null;
-            return urlPal || localStorage.getItem("sightloom_palette_id") || "spectrum";
+            return urlPal || localStorage.getItem("sightloom_palette_id") || "sightloom-default";
         } catch {
-            return "spectrum";
+            return "sightloom-default";
         }
     });
 

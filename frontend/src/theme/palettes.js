@@ -6,6 +6,36 @@
  */
 
 export const BUILTIN_PALETTES = {
+    "sightloom-default": {
+        id: "sightloom-default",
+        name: "Sightloom (Default)",
+        dark: {
+            categorical: [
+                "#0EA5E9", "#F8FAFC", "#2563EB", "#06B6D4",
+                "#6366F1", "#7DD3FC", "#94A3B8", "#1D4ED8",
+                "#38BDF8", "#818CF8", "#CBD5E1", "#0284C7"
+            ],
+            sequential: ["#082F49", "#0369A1", "#0284C7", "#0EA5E9", "#38BDF8", "#E0F2FE"],
+            diverging: ["#64748B", "#0F172A", "#0EA5E9"],
+            glow: { alpha: 0.42, blur: 8 },
+            positive: "#38BDF8",
+            negative: "#FB7185",
+            neutral: "#94A3B8"
+        },
+        light: {
+            categorical: [
+                "#0284C7", "#0F172A", "#2563EB", "#0E7490",
+                "#4F46E5", "#475569", "#0369A1", "#1E3A8A",
+                "#0891B2", "#1D4ED8", "#334155", "#1E293B"
+            ],
+            sequential: ["#E0F2FE", "#7DD3FC", "#38BDF8", "#0284C7", "#0369A1", "#0F172A"],
+            diverging: ["#475569", "#F1F5F9", "#0284C7"],
+            glow: { alpha: 0.20, blur: 6 },
+            positive: "#0284C7",
+            negative: "#BE123C",
+            neutral: "#475569"
+        }
+    },
     spectrum: {
         id: "spectrum",
         name: "Spectrum",

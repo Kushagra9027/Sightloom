@@ -118,6 +118,7 @@ export default function PalettePopover({ onNotify }) {
             {open && (
                 <div
                     role="dialog"
+                    style={{ zIndex: 90 }}
                     aria-label="Palette Engine"
                     style={{ zIndex: 70 }}
                     className="absolute right-0 mt-2 w-[340px] sm:w-[390px] rounded-[14px] border border-[var(--border-strong)] bg-[var(--surface-ink)] p-4 shadow-xl space-y-3"

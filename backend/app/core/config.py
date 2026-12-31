@@ -31,6 +31,7 @@ class Settings(BaseSettings):
     # Environment & Diagnostics
     ENVIRONMENT: str = "development"
     DEBUG: bool = False
+    ENFORCE_PLAN_LIMITS: bool = True
 
     # CORS Configuration
     CORS_ORIGINS: List[str] = [

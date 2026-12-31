@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
+import { createPortal } from "react-dom";
 import { Plus, Trash2, Copy, X, AlertCircle } from "lucide-react";
 import { Button, IconButton, Select, SegmentedControl } from "../ui";
 
@@ -251,10 +252,10 @@ export default function GlobalFilterDrawer({
 
     if (!isOpen) return null;
 
-    return (
+    const drawer = (
         <div
-            style={{ zIndex: "var(--z-modal)" }}
-            className="fixed inset-0 bg-black/50 flex justify-end"
+            style={{ zIndex: 9999 }}
+            className="fixed inset-0 bg-black/55 backdrop-blur-[2px] flex justify-end"
             onClick={onClose}
         >
             <div
@@ -508,4 +509,6 @@ export default function GlobalFilterDrawer({
             </div>
         </div>
     );
+
+    return typeof document !== "undefined" ? createPortal(drawer, document.body) : drawer;
 }

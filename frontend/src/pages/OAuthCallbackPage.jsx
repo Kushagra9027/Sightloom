@@ -1,8 +1,53 @@
 import React, { useEffect, useState, useRef } from "react";
 import { useParams, useSearchParams, useNavigate, Link } from "react-router-dom";
-import { Loader2, AlertCircle, CheckCircle2, ArrowLeft } from "lucide-react";
+import { AlertCircle, Check, ShieldCheck, ArrowLeft } from "lucide-react";
 import SightloomLogo from "../components/common/SightloomLogo";
 import { useAuth } from "../context/AuthContext";
+
+const PROCESSING_STEPS = [
+    "Verifying your identity",
+    "Establishing encrypted session",
+    "Syncing workspace preferences",
+    "Preparing data intelligence engine"
+];
+
+const SUCCESS_STEPS = [
+    "Session verified — welcome back",
+    "Launching your workspace"
+];
+
+const GLYPHS = "01·:";
+
+function useBinaryDecode(target, speed = 38) {
+    const [text, setText] = useState(target);
+    useEffect(() => {
+        if (window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) {
+            setText(target);
+            return;
+        }
+        let frame = 0;
+        const total = target.length;
+        const id = setInterval(() => {
+            frame += 0.65;
+            const resolved = Math.floor(frame);
+            if (resolved >= total) {
+                setText(target);
+                clearInterval(id);
+                return;
+            }
+            let out = "";
+            for (let i = 0; i < total; i++) {
+                const ch = target[i];
+                if (ch === " ") out += " ";
+                else if (i < resolved) out += ch;
+                else out += GLYPHS[Math.floor(Math.random() * GLYPHS.length)];
+            }
+            setText(out);
+        }, speed);
+        return () => clearInterval(id);
+    }, [target, speed]);
+    return text;
+}
 
 export default function OAuthCallbackPage() {
     const { provider } = useParams();
@@ -12,7 +57,26 @@ export default function OAuthCallbackPage() {
 
     const [status, setStatus] = useState("processing"); // "processing" | "success" | "error"
     const [errorMessage, setErrorMessage] = useState("");
+    const [stepIdx, setStepIdx] = useState(0);
+    const [dotCount, setDotCount] = useState(1);
+    const [pointer, setPointer] = useState({ x: 0, y: 0 });
     const executionRef = useRef(false);
+
+    // Cycle live status copy & three dots smoothly
+    useEffect(() => {
+        if (status === "error") return;
+        const maxSteps = status === "success" ? SUCCESS_STEPS.length : PROCESSING_STEPS.length;
+        const textInterval = setInterval(() => {
+            setStepIdx((prev) => (prev + 1) % maxSteps);
+        }, status === "success" ? 1100 : 1850);
+        const dotInterval = setInterval(() => {
+            setDotCount((prev) => (prev % 3) + 1);
+        }, 460);
+        return () => {
+            clearInterval(textInterval);
+            clearInterval(dotInterval);
+        };
+    }, [status]);
 
     // Resolve provider from route parameter or decode directly from signed state token
     let resolvedProvider = (provider || "").toLowerCase();
@@ -71,11 +135,12 @@ export default function OAuthCallbackPage() {
                     error,
                     error_description: errorDescription
                 });
+                setStepIdx(0);
                 setStatus("success");
-                // Short pause to display success state before transition
+                // Crisp beat so the user sees the verified transition before landing on the workspace
                 setTimeout(() => {
                     navigate("/dashboard", { replace: true });
-                }, 1000);
+                }, 1150);
             } catch (err) {
                 setStatus("error");
                 setErrorMessage(err.message || `Failed to complete ${providerDisplayName} authentication.`);
@@ -85,68 +150,92 @@ export default function OAuthCallbackPage() {
         completeAuth();
     }, [providerKey, providerDisplayName, searchParams, handleOAuthCallback, navigate]);
 
+    const activeList = status === "success" ? SUCCESS_STEPS : PROCESSING_STEPS;
+    const activeLine = activeList[stepIdx % activeList.length];
+    const decodedLine = useBinaryDecode(activeLine);
+
+    const handleMouseMove = (e) => {
+        const nx = (e.clientX / Math.max(1, window.innerWidth) - 0.5) * 10;
+        const ny = (e.clientY / Math.max(1, window.innerHeight) - 0.5) * 8;
+        setPointer({ x: nx, y: ny });
+    };
+
     return (
-        <div className="h-full min-h-screen w-full flex flex-col items-center justify-center p-6 bg-white dark:bg-[#0B0C0E] text-neutral-900 dark:text-white transition-colors duration-200 overflow-y-auto">
-            <div className="w-full max-w-md rounded-2xl border border-neutral-200 dark:border-neutral-800 bg-white dark:bg-[#121319] p-8 shadow-2xl flex flex-col items-center text-center">
-                {/* Brand Logo */}
-                <div className="mb-8">
-                    <SightloomLogo />
-                </div>
-
-                {/* State: Processing */}
-                {status === "processing" && (
-                    <div className="flex flex-col items-center py-4">
-                        <div className="w-12 h-12 rounded-2xl bg-violet-500/10 dark:bg-violet-500/20 text-violet-600 dark:text-violet-400 flex items-center justify-center mb-5">
-                            <Loader2 className="w-6 h-6 animate-spin" />
-                        </div>
-                        <h2 className="text-lg font-bold text-neutral-900 dark:text-white tracking-tight">
-                            Signing in with {providerDisplayName}...
-                        </h2>
-                        <p className="mt-2 text-xs text-neutral-500 dark:text-neutral-400 max-w-xs leading-relaxed">
-                            Validating your credentials and securing your workspace session. Please do not close this window.
-                        </p>
-                    </div>
-                )}
-
-                {/* State: Success */}
-                {status === "success" && (
-                    <div className="flex flex-col items-center py-4 animate-fade-in">
-                        <div className="w-12 h-12 rounded-2xl bg-emerald-500/10 dark:bg-emerald-500/20 text-emerald-600 dark:text-emerald-400 flex items-center justify-center mb-5">
-                            <CheckCircle2 className="w-6 h-6" />
-                        </div>
-                        <h2 className="text-lg font-bold text-neutral-900 dark:text-white tracking-tight">
-                            Authentication Successful
-                        </h2>
-                        <p className="mt-2 text-xs text-neutral-500 dark:text-neutral-400 max-w-xs leading-relaxed">
-                            Welcome to Sightloom. Redirecting you to your data intelligence workspace...
-                        </p>
-                    </div>
-                )}
-
-                {/* State: Error */}
-                {status === "error" && (
-                    <div className="flex flex-col items-center py-4 animate-fade-in w-full">
-                        <div className="w-12 h-12 rounded-2xl bg-rose-500/10 dark:bg-rose-500/20 text-rose-600 dark:text-rose-400 flex items-center justify-center mb-5">
-                            <AlertCircle className="w-6 h-6" />
-                        </div>
-                        <h2 className="text-lg font-bold text-neutral-900 dark:text-white tracking-tight">
-                            Sign-in Could Not Be Completed
-                        </h2>
-                        <div className="mt-3 w-full rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/30 p-3.5 text-xs text-rose-700 dark:text-rose-300 text-left">
-                            {errorMessage}
-                        </div>
-                        <div className="mt-6 flex flex-col gap-2.5 w-full">
-                            <Link
-                                to="/login"
-                                className="flex items-center justify-center gap-2 w-full rounded-xl bg-neutral-900 dark:bg-white text-white dark:text-neutral-950 px-4 py-2.5 text-xs font-semibold hover:bg-neutral-800 dark:hover:bg-neutral-200 transition cursor-pointer"
-                            >
-                                <ArrowLeft className="w-4 h-4" />
-                                <span>Return to Sign In</span>
-                            </Link>
-                        </div>
-                    </div>
-                )}
+        <div
+            onMouseMove={handleMouseMove}
+            className="h-full min-h-screen w-full flex flex-col items-center justify-center p-6 bg-[#f4f6fb] dark:bg-[#07090D] text-neutral-900 dark:text-white transition-colors duration-200 select-none"
+        >
+            <div
+                style={{
+                    transform: `translate3d(${pointer.x * 0.6}px, ${pointer.y * 0.6}px, 0)`,
+                    transition: "transform 280ms cubic-bezier(0.22, 1, 0.36, 1)"
+                }}
+                className="mb-8 opacity-90"
+            >
+                <SightloomLogo />
             </div>
+
+            {status !== "error" ? (
+                <div
+                    style={{
+                        transform: `translate3d(${pointer.x}px, ${pointer.y}px, 0)`,
+                        transition: "transform 320ms cubic-bezier(0.22, 1, 0.36, 1)"
+                    }}
+                    className="flex flex-col items-center gap-3.5"
+                >
+                    <p className="font-mono text-[13.5px] font-medium tracking-[0.03em] text-neutral-700 dark:text-neutral-200 flex items-center gap-1 min-h-[22px]">
+                        <span>{decodedLine}</span>
+                        <span className="inline-flex items-center gap-[3px] ml-1" aria-hidden="true">
+                            {[0, 1, 2].map((d) => (
+                                <span
+                                    key={d}
+                                    className={`h-[3px] w-[3px] rounded-full transition-opacity duration-300 ${
+                                        dotCount > d
+                                            ? "bg-neutral-800 dark:bg-neutral-200 opacity-100"
+                                            : "bg-neutral-400 dark:bg-neutral-600 opacity-25"
+                                    }`}
+                                />
+                            ))}
+                        </span>
+                    </p>
+
+                    {/* Minimal step counter + calm progress pips */}
+                    <div className="flex items-center gap-3">
+                        <span className="font-mono text-[10.5px] tabular-nums tracking-[0.08em] text-neutral-400 dark:text-neutral-500">
+                            {String((stepIdx % activeList.length) + 1).padStart(2, "0")} / {String(activeList.length).padStart(2, "0")}
+                        </span>
+                        <div className="flex items-center gap-1.5" aria-hidden="true">
+                            {activeList.map((_, i) => {
+                                const isActive = i === stepIdx % activeList.length;
+                                const isDone = i < stepIdx % activeList.length;
+                                return (
+                                    <span
+                                        key={i}
+                                        className={`h-[3px] rounded-full transition-all duration-300 ${
+                                            isActive
+                                                ? "w-5 bg-neutral-800 dark:bg-neutral-100"
+                                                : isDone
+                                                    ? "w-1.5 bg-neutral-500 dark:bg-neutral-400"
+                                                    : "w-1.5 bg-neutral-300 dark:bg-neutral-700"
+                                        }`}
+                                    />
+                                );
+                            })}
+                        </div>
+                    </div>
+                </div>
+            ) : (
+                <div className="flex flex-col items-center text-center max-w-sm space-y-4">
+                    <p className="text-[14px] text-rose-500 leading-relaxed">{errorMessage}</p>
+                    <Link
+                        to="/login"
+                        className="inline-flex items-center gap-1.5 text-[13px] font-medium text-neutral-900 dark:text-white hover:opacity-75 transition-opacity"
+                    >
+                        <ArrowLeft className="w-3.5 h-3.5" />
+                        <span>Return to Sign In</span>
+                    </Link>
+                </div>
+            )}
         </div>
     );
 }

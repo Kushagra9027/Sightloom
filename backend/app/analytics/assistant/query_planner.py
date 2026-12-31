@@ -179,12 +179,17 @@ def find_matching_column(candidate_cols: List[str], text: str) -> Optional[str]:
         if spaced != col_l and re.search(rf"\b{re.escape(spaced)}\b", text_l):
             return col
 
-    # Singular/plural stem match
+    # Singular/plural stem match (also strips trailing '_id' so 'products' matches 'product_id')
     for col in sorted(candidate_cols, key=len, reverse=True):
         col_l = col.lower()
-        forms = {col_l, col_l + "s", col_l + "es"}
-        if col_l.endswith("y") and len(col_l) > 2:
-            forms.add(col_l[:-1] + "ies")
+        stems = [col_l]
+        if col_l.endswith("_id") and len(col_l) > 4:
+            stems.append(col_l[:-3])
+        forms = set()
+        for st in stems:
+            forms.update({st, st + "s", st + "es"})
+            if st.endswith("y") and len(st) > 2:
+                forms.add(st[:-1] + "ies")
         for f in forms:
             if re.search(rf"\b{re.escape(f)}\b", text_l):
                 return col
@@ -209,12 +214,63 @@ def _extract_value_filters(
     question: str,
     schema_info: Dict[str, Any],
 ) -> List[QueryFilter]:
-    """Match literal categorical/ID values mentioned in the question against column sample/top values."""
+    """
+    Match literal categorical, ID, and numeric equality values mentioned in the question
+    (e.g. 'for North', 'for product P000001', 'for quality 7', 'where quality = 7').
+    """
     q_lower = question.lower()
     filters: List[QueryFilter] = []
     seen_cols = set()
 
     raw_cols = schema_info.get("columns", []) if isinstance(schema_info, dict) else []
+
+    # 1. Explicit "<col> [=] <number>" equality filters on numeric columns (e.g. "for quality 7")
+    for col_meta in raw_cols:
+        if not isinstance(col_meta, dict):
+            continue
+        col_name = col_meta.get("name")
+        if not col_name or col_name in seen_cols:
+            continue
+        sem = str(col_meta.get("semantic_type", "")).lower()
+        if sem in ("numeric", "binary", "integer", "float"):
+            col_pat = re.escape(col_name.lower()).replace("_", r"[_\s]+")
+            # Match: "for quality 7", "where quality = 7", "in quality 7", "quality equals 7"
+            m = re.search(
+                rf"\b(?:for|where|in|with|when)\s+{col_pat}\s*(?:=|==|equals?|is)?\s*(-?\d+(?:\.\d+)?)\b",
+                q_lower,
+            ) or re.search(
+                rf"\b{col_pat}\s*(?:=|==|equals?)\s*(-?\d+(?:\.\d+)?)\b",
+                q_lower,
+            )
+            if m:
+                raw_num = m.group(1)
+                num_val: Any = int(raw_num) if "." not in raw_num else float(raw_num)
+                filters.append(QueryFilter(column=col_name, operator=FilterOperator.EQ, value=num_val))
+                seen_cols.add(col_name)
+
+    # 2. Explicit "for [<col>] <ID_CODE>" patterns (e.g. "for P000001" or "for product P000001")
+    for col_meta in raw_cols:
+        if not isinstance(col_meta, dict):
+            continue
+        col_name = col_meta.get("name")
+        if not col_name or col_name in seen_cols:
+            continue
+        col_l = col_name.lower()
+        col_pat = re.escape(col_l).replace("_", r"[_\s]+")
+        # Also allow base stem before "_id" (e.g. "product" for "product_id")
+        base_stem = col_l[:-3] if col_l.endswith("_id") else col_l
+        m = re.search(
+            rf"\b(?:for|where|of)\s+(?:{col_pat}|{re.escape(base_stem)})\s*(?:=|==|is)?\s*['\"]?([a-z0-9][a-z0-9_\-]*\d[a-z0-9_\-]*)['\"]?(?![a-z0-9_])",
+            q_lower,
+        )
+        if m:
+            raw_val = m.group(1).strip()
+            # Keep uppercase casing if present in original question (e.g., P000001)
+            orig_m = re.search(re.escape(raw_val), question, re.IGNORECASE)
+            filters.append(QueryFilter(column=col_name, operator=FilterOperator.EQ, value=orig_m.group(0) if orig_m else raw_val))
+            seen_cols.add(col_name)
+
+    # 3. Literal top/sample values on categorical/ID/text columns
     for col_meta in raw_cols:
         if not isinstance(col_meta, dict):
             continue
@@ -334,8 +390,13 @@ def generate_heuristic_plan(
     ctx_num = next((c for c in recent_cols if c in num_cols), None)
     ctx_cat = next((c for c in recent_cols if c in cat_cols), None)
 
-    # 1. Recommendations / Overview / Summary requests
-    if re.search(r"\b(recommend|recommendation|recommendations|suggest|suggestions|overview|summarize|summary|explore|insights)\b", q_lower):
+    # 1. Recommendations / Overview / Business-health summary requests
+    if re.search(
+        r"\b(recommend|recommendation|recommendations|suggest|suggestions|overview|summarize|summary|explore|insights)\b"
+        r"|(how\s+(?:is|are)\s+(?:my|the|our)?\s*(?:business|sales|revenue|company|store|performance|data)\s+doing)"
+        r"|(overall\s+(?:status|health|performance))",
+        q_lower,
+    ):
         if default_num and cat_cols:
             return StructuredQueryPlan(
                 operation=AnalyticalOperation.HIGHEST_LOWEST_GROUPS,
@@ -697,8 +758,16 @@ def generate_heuristic_plan(
         elif limit_val < 1:
             limit_val = 10
 
-        groupable_cols = list(dict.fromkeys(cat_cols + [c for c in id_cols if c in q_lower]))
+        # Allow matching any categorical column OR any ID column whose base name appears (e.g. "products" -> "product_id")
+        groupable_cols = list(dict.fromkeys(
+            cat_cols + [
+                c for c in id_cols
+                if c.lower() in q_lower
+                or (c.lower().endswith("_id") and c.lower()[:-3] in q_lower)
+            ]
+        ))
         num_target = find_matching_column(num_cols, q_lower) or ctx_num
+        # Prefer explicit group mention after "top N ..." or before "by ..."
         cat_target = find_matching_column(groupable_cols, q_lower) or ctx_cat
 
         if not num_target and not cat_target and len(eligible_metrics) > 1:

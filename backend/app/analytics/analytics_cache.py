@@ -16,12 +16,22 @@ Features:
 """
 
 from collections import OrderedDict
+import hashlib
+import json
 import os
+from pathlib import Path
 import time
 from typing import Any, Dict, Optional, Tuple
 
 _ANALYTICS_CACHE: OrderedDict = OrderedDict()
 _CACHE_MAX_ENTRIES = 128
+_DISK_CACHE_DIR = Path(__file__).resolve().parents[2] / "storage" / "analytics_cache"
+
+
+def _disk_path_for_key(key: str) -> Path:
+    digest = hashlib.sha256(key.encode("utf-8")).hexdigest()[:24]
+    safe_prefix = key.split(":", 2)[0] + "_" + (key.split(":", 2)[1] if ":" in key else "")
+    return _DISK_CACHE_DIR / f"{safe_prefix}_{digest}.json"
 
 
 def _get_file_fingerprint(file_path: str) -> str:
@@ -63,6 +73,20 @@ def get_cached_analytics(
         latency_ms = round((time.perf_counter() - start_time) * 1000, 3)
         return val, latency_ms
 
+    # Fallback to disk-backed multi-tenant cache so heavy profiles survive restarts
+    try:
+        dp = _disk_path_for_key(key)
+        if dp.is_file():
+            with open(dp, "r", encoding="utf-8") as f:
+                val = json.load(f)
+            if len(_ANALYTICS_CACHE) >= _CACHE_MAX_ENTRIES:
+                _ANALYTICS_CACHE.popitem(last=False)
+            _ANALYTICS_CACHE[key] = val
+            latency_ms = round((time.perf_counter() - start_time) * 1000, 3)
+            return val, latency_ms
+    except Exception:
+        pass
+
     return None, 0.0
 
 
@@ -80,6 +104,17 @@ def set_cached_analytics(
         _ANALYTICS_CACHE.popitem(last=False)
 
     _ANALYTICS_CACHE[key] = data
+
+    # Persist asynchronously-safe atomic JSON write
+    try:
+        _DISK_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+        dp = _disk_path_for_key(key)
+        tmp = dp.with_suffix(".tmp")
+        with open(tmp, "w", encoding="utf-8") as f:
+            json.dump(data, f, default=str)
+        os.replace(tmp, dp)
+    except Exception:
+        pass
 
 
 def invalidate_dataset_cache(dataset_id: Optional[int] = None) -> None:

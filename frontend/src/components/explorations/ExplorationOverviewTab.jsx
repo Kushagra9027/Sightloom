@@ -1,4 +1,6 @@
 import React, { useState, useEffect, useMemo, useCallback, useId } from "react";
+import { createPortal } from "react-dom";
+import { LayoutGrid, Sparkles } from "lucide-react";
 import GlassSelect from "../common/GlassSelect";
 import {
     ResponsiveContainer,
@@ -182,30 +184,29 @@ export default function ExplorationOverviewTab({
     // Modal / Drawer state for KPI "How is this calculated?" & Health breakdown
     const [kpiModal, setKpiModal] = useState(null);
 
+    const ADDITIVE_COL_RE = /(?:^|_)(amount|total|revenue|sales|profit|cost|qty|quantity|units|count|volume|spend|balance|salary|income|weight|distance|hours|minutes|seconds|fee|tax)(?:$|_)/i;
+    const isAdditiveCol = (name) => Boolean(name) && ADDITIVE_COL_RE.test(String(name));
+
     const effectiveRankGroup = rankingGroupCol || primaryCategoryCol;
     const effectiveRankMeasure = rankingMeasureCol || primaryMetricCol || "__row_count__";
-    const effectiveRankAgg = rankingAgg || (effectiveRankMeasure === "__row_count__" ? "count" : "sum");
+    const effectiveRankAgg =
+        rankingAgg ||
+        (effectiveRankMeasure === "__row_count__"
+            ? "count"
+            : isAdditiveCol(effectiveRankMeasure)
+                ? "sum"
+                : "mean");
 
     // -------------------------------------------------------------------------
     // 1. Fetch Hero Trend (if temporal) or Group Distribution
     // Single source of truth for aggregation so titles & values always agree.
-    const heroIsAdditive = Boolean(
-        heroMetric || primaryMetricCol
-    ) && /(?:^|_)(amount|total|revenue|sales|profit|cost|qty|quantity|units|count|volume|spend|balance|salary|income|weight|distance|hours|minutes|seconds|fee|tax)(?:$|_)/i.test(
-        String(heroMetric || primaryMetricCol || "")
-    );
+    const heroIsAdditive = isAdditiveCol(heroMetric || primaryMetricCol);
     const heroAggregation = primaryDateCol
         ? (defaults?.aggregation || (heroIsAdditive ? "sum" : "mean"))
         : (heroMetric || primaryMetricCol)
             ? (defaults?.aggregation || (heroIsAdditive ? "sum" : "mean"))
             : "count";
-    const donutAggregation =
-        primaryMetricCol &&
-        /(?:^|_)(amount|total|revenue|sales|profit|cost|qty|quantity|units|count|volume|spend|balance|salary|income|weight|distance|hours|minutes|seconds|fee|tax)(?:$|_)/i.test(
-            String(primaryMetricCol)
-        )
-            ? "sum"
-            : "count";
+    const donutAggregation = isAdditiveCol(primaryMetricCol) ? "sum" : "count";
 
     // -------------------------------------------------------------------------
     useEffect(() => {
@@ -365,7 +366,8 @@ export default function ExplorationOverviewTab({
         // KPI 1: Primary Measure (supports per-card measure & aggregation override)
         const measureOverride = kpiOverrides["primary-metric"] || {};
         const kpiMeasure = measureOverride.measure || primaryMetricCol;
-        const kpiAgg = measureOverride.aggregation || defaults?.aggregation || "mean";
+        const kpiIsAdditive = Boolean(kpiMeasure) && /(?:^|_)(amount|total|revenue|sales|profit|cost|qty|quantity|units|count|volume|spend|balance|salary|income|weight|distance|hours|minutes|seconds|fee|tax)(?:$|_)/i.test(String(kpiMeasure));
+        const kpiAgg = measureOverride.aggregation || (kpiIsAdditive ? "sum" : (defaults?.aggregation || "mean"));
         if (kpiMeasure) {
             const pCol = columns.find((c) => c.column === kpiMeasure);
             const stats = pCol?.statistics;
@@ -547,15 +549,53 @@ export default function ExplorationOverviewTab({
                 <span className="text-[11px] text-[var(--text-faint)] truncate">
                     {adaptiveKpis.kpiList.length} key metrics &middot; {columns.length} columns
                 </span>
-                <SegmentedControl
-                    size="sm"
-                    value={dashboardMode}
-                    onChange={handleDashboardModeChange}
-                    options={[
-                        { value: "general", label: "General", title: "Original deterministic dataset overview" },
-                        { value: "ai", label: "AI Insights", title: "Phase 2.1 AI Adaptive Executive Dashboard" },
-                    ]}
-                />
+                <div
+                    role="tablist"
+                    aria-label="Overview mode"
+                    className="relative inline-grid grid-cols-2 items-center p-1 rounded-full border border-neutral-200/70 dark:border-white/[0.08] bg-white/60 dark:bg-[rgba(10,13,20,0.48)] backdrop-blur-[20px] backdrop-saturate-[180%] shadow-[0_6px_20px_rgba(15,23,42,0.05),inset_0_1px_0_rgba(255,255,255,0.65)] dark:shadow-[0_8px_24px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,255,0.08)]"
+                >
+                    {/* Gliding liquid glass active pill */}
+                    <span
+                        aria-hidden="true"
+                        style={{
+                            transform: dashboardMode === "ai" ? "translateX(100%)" : "translateX(0%)",
+                            transition: "transform 280ms cubic-bezier(0.22, 1, 0.36, 1)"
+                        }}
+                        className={`pointer-events-none absolute top-1 bottom-1 left-1 w-[calc(50%-4px)] rounded-full ${
+                            dashboardMode === "ai"
+                                ? "bg-[var(--accent)]/18 border border-[var(--accent)]/40 shadow-[0_0_16px_color-mix(in_srgb,var(--accent)_28%,transparent),inset_0_1px_0_rgba(255,255,255,0.16)]"
+                                : "bg-white dark:bg-white/[0.11] border border-neutral-200/80 dark:border-white/[0.12] shadow-[0_2px_10px_rgba(15,23,42,0.08),inset_0_1px_0_rgba(255,255,255,0.16)]"
+                        }`}
+                    />
+                    <button
+                        type="button"
+                        role="tab"
+                        aria-selected={dashboardMode === "general"}
+                        onClick={() => handleDashboardModeChange("general")}
+                        className={`relative z-10 h-7 px-3.5 rounded-full text-[11.5px] tracking-[-0.01em] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${
+                            dashboardMode === "general"
+                                ? "text-[var(--text)] font-semibold"
+                                : "text-[var(--text-muted)] font-medium hover:text-[var(--text)]"
+                        }`}
+                    >
+                        <LayoutGrid size={12} strokeWidth={1.9} />
+                        <span>General</span>
+                    </button>
+                    <button
+                        type="button"
+                        role="tab"
+                        aria-selected={dashboardMode === "ai"}
+                        onClick={() => handleDashboardModeChange("ai")}
+                        className={`relative z-10 h-7 px-3.5 rounded-full text-[11.5px] tracking-[-0.01em] inline-flex items-center justify-center gap-1.5 cursor-pointer transition-colors whitespace-nowrap ${
+                            dashboardMode === "ai"
+                                ? "text-[var(--text)] font-semibold"
+                                : "text-[var(--text-muted)] font-medium hover:text-[var(--text)]"
+                        }`}
+                    >
+                        <Sparkles size={12} strokeWidth={1.9} className={dashboardMode === "ai" ? "text-[var(--accent)]" : ""} />
+                        <span>AI Insights</span>
+                    </button>
+                </div>
             </div>
 
             {/* ------------------------------------------------------------- */}
@@ -563,13 +603,6 @@ export default function ExplorationOverviewTab({
             {/* ------------------------------------------------------------- */}
             {aiActivated && (
                 <div className={showAiDashboard ? "overview-mode-ai-in space-y-4 block" : "hidden"}>
-                    {intelState.loading && !intelState.intelligence && (
-                        <div className="p-4 rounded-[var(--radius-xl)] border border-[var(--border)] bg-[var(--surface)] flex items-center gap-3 text-xs text-[var(--text-muted)]">
-                            <span className="inline-block w-2.5 h-2.5 rounded-full bg-[var(--accent)] animate-pulse" />
-                            <span>Computing dataset-adaptive KPIs, discoveries, and executive visualizations...</span>
-                        </div>
-                    )}
-
                     {intelState.error && !intelState.intelligence && (
                         <div className="p-3.5 rounded-[var(--radius-xl)] border border-[var(--border)] bg-[var(--surface)] flex flex-wrap items-center justify-between gap-3 text-xs">
                             <span className="text-[var(--text-muted)]">{intelState.error}</span>
@@ -630,10 +663,10 @@ export default function ExplorationOverviewTab({
                     <div
                         key={kpi.id}
                         onClick={() => setKpiModal(kpi)}
-                        className="group relative flex flex-col justify-between px-3 py-2.5 rounded-xl border border-neutral-200/80 dark:border-white/[0.09] bg-white/80 dark:bg-[rgba(22,28,40,0.55)] backdrop-blur-[12px] hover:border-[var(--accent)]/45 hover:shadow-md dark:hover:shadow-[0_8px_24px_rgba(0,0,0,0.32)] transition-all cursor-pointer text-left"
+                        className="group relative flex flex-col justify-between px-3 py-2.5 rounded-2xl border border-white/80 dark:border-white/[0.09] bg-white/68 dark:bg-[rgba(22,28,40,0.55)] backdrop-blur-[18px] backdrop-saturate-[160%] shadow-[0_8px_26px_rgba(15,23,42,0.05),inset_0_1px_0_rgba(255,255,255,0.92)] dark:shadow-none hover:border-[var(--accent)]/45 hover:shadow-[0_12px_30px_rgba(15,23,42,0.09),inset_0_1px_0_rgba(255,255,255,0.95)] dark:hover:shadow-[0_8px_24px_rgba(0,0,0,0.32)] transition-all cursor-pointer text-left"
                     >
                         <div>
-                            <div className="flex items-center justify-between gap-2 mb-0.5 h-5">
+                            <div className="flex items-center justify-between gap-2 mb-1.5 min-h-[22px]">
                                 <span className="text-[11px] font-medium text-[var(--text-muted)] truncate">
                                     {kpi.title}
                                 </span>
@@ -710,11 +743,11 @@ export default function ExplorationOverviewTab({
 
                                 {/* Embed RadialProgressChart or LiquidFillGauge for health score */}
                                 {kpi.isHealth && (
-                                    <div className="shrink-0 scale-90">
+                                    <div className="shrink-0 mt-0.5">
                                         <RadialProgressChart
                                             value={kpi.healthScore}
-                                            size={48}
-                                            strokeWidth={4.5}
+                                            size={44}
+                                            strokeWidth={4}
                                             color={kpi.healthScore >= 80 ? "var(--positive)" : "var(--warning)"}
                                         />
                                     </div>
@@ -1230,18 +1263,17 @@ export default function ExplorationOverviewTab({
             {/* ------------------------------------------------------------- */}
             {/* 4. MODAL: HOW IS THIS CALCULATED? / HEALTH PENALTY BREAKDOWN  */}
             {/* ------------------------------------------------------------- */}
-            {kpiModal && (
+            {kpiModal && typeof document !== "undefined" && createPortal(
                 <div
-                    style={{ zIndex: "var(--z-modal)" }}
-                    className="fixed inset-0 bg-black/60 flex items-center justify-center p-4"
+                    style={{ zIndex: 9999 }}
+                    className="modal-backdrop-in fixed inset-0 bg-black/60 backdrop-blur-[6px] flex items-center justify-center p-4"
                     onClick={() => setKpiModal(null)}
                 >
                     <div
                         role="dialog"
                         aria-label="How is this calculated"
-                        style={{ borderRadius: "var(--radius-xl)", boxShadow: "var(--shadow-2)" }}
-                        className="w-full max-w-lg border border-[var(--border-strong)] bg-[var(--surface)] p-5 text-left space-y-4"
                         onClick={(e) => e.stopPropagation()}
+                        className="modal-glass-in w-full max-w-lg max-h-[88vh] overflow-y-auto rounded-[24px] border border-white/60 dark:border-white/[0.10] bg-white/88 dark:bg-[rgba(10,13,20,0.82)] backdrop-blur-[28px] backdrop-saturate-[180%] shadow-[0_28px_72px_rgba(0,0,0,0.52),inset_0_1px_0_rgba(255,255,255,0.14)] p-5 text-left space-y-4"
                     >
                         <div className="flex items-center justify-between pb-3 border-b border-[var(--border)]">
                             <span className="text-xs font-semibold text-[var(--text-muted)]">
@@ -1353,7 +1385,8 @@ export default function ExplorationOverviewTab({
                             Close
                         </Button>
                     </div>
-                </div>
+                </div>,
+                document.body
             )}
         </div>
     );

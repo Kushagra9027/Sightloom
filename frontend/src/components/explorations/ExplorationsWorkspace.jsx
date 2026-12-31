@@ -21,6 +21,7 @@ import ShortcutSheetModal from "./ShortcutSheetModal";
 import ExplorationOverviewTab from "./ExplorationOverviewTab";
 import HowCalculatedDrawer from "./HowCalculatedDrawer";
 import PalettePopover from "./PalettePopover";
+import ParseWarningsDrawer from "./ParseWarningsDrawer";
 
 const DataProfileTab = lazy(() => import("./DataProfileTab"));
 const DistributionsTab = lazy(() => import("./DistributionsTab"));
@@ -36,7 +37,8 @@ import {
     exportFilteredDataset,
     invalidateClientQueryCache,
     updateDatasetOverrides,
-    uploadDataset
+    uploadDataset,
+    formatApiError
 } from "../../services/api";
 import { Button, IconButton, Popover, Select, Toast, Chip } from "../ui";
 
@@ -160,6 +162,51 @@ export default function ExplorationsWorkspace({
         return () => io.disconnect();
     }, []);
     const [toast, setToast] = useState(null); // { tone, message, showUndo }
+    const [headerHidden, setHeaderHidden] = useState(false);
+    const [isWarningsOpen, setIsWarningsOpen] = useState(false);
+    const [resolvedWarningIds, setResolvedWarningIds] = useState(() => {
+        try {
+            return JSON.parse(localStorage.getItem("sightloom_resolved_warnings") || "{}");
+        } catch {
+            return {};
+        }
+    });
+    const hasUnresolvedWarnings =
+        profile?.parse_warnings?.length > 0 &&
+        !profile?.overrides?.parse_warnings_resolved &&
+        !resolvedWarningIds[String(selectedId)];
+
+    // Smart auto-hide sticky header on scroll down, reveal on scroll up
+    useEffect(() => {
+        const sentinel = sentinelRef.current;
+        const scrollEl = sentinel?.closest("main") || window;
+        const getScrollTop = () =>
+            scrollEl === window ? window.scrollY : scrollEl.scrollTop;
+
+        let lastY = getScrollTop();
+        let ticking = false;
+
+        const onScroll = () => {
+            if (ticking) return;
+            ticking = true;
+            requestAnimationFrame(() => {
+                const y = getScrollTop();
+                const delta = y - lastY;
+                if (y <= 56) {
+                    setHeaderHidden(false);
+                } else if (delta > 14) {
+                    setHeaderHidden(true);
+                } else if (delta < -10) {
+                    setHeaderHidden(false);
+                }
+                lastY = y;
+                ticking = false;
+            });
+        };
+
+        scrollEl.addEventListener("scroll", onScroll, { passive: true });
+        return () => scrollEl.removeEventListener("scroll", onScroll);
+    }, []);
     const [lastUpdatedAt, setLastUpdatedAt] = useState(() => Date.now());
     const [secondsAgo, setSecondsAgo] = useState(0);
     const [isDraggingFile, setIsDraggingFile] = useState(false);
@@ -565,7 +612,7 @@ export default function ExplorationsWorkspace({
             if (newId) handleSelectDataset(String(newId));
         } catch (err) {
             setUploadProgress(null);
-            showToast(err.response?.data?.detail || "Upload failed", "danger");
+            showToast(formatApiError(err, "Upload failed"), "danger");
         }
     };
 
@@ -643,25 +690,37 @@ export default function ExplorationsWorkspace({
             {/* Compact Single Glass Header */}
             <div
                 ref={chromeRef}
-                style={{ zIndex: "var(--z-sticky)" }}
-                className={`sticky top-0 -mx-4 sm:-mx-6 md:-mx-8 px-4 sm:px-6 md:px-8 pt-1.5 pb-1 space-y-1.5 transition-colors ${
-                    isScrolled ? "border-b border-neutral-200/60 dark:border-white/[0.06]" : ""
+                style={{
+                    zIndex: 45,
+                    transform: headerHidden ? "translate3d(0, -110%, 0)" : "translate3d(0, 0, 0)",
+                    opacity: headerHidden ? 0 : 1,
+                    transition:
+                        "transform 380ms cubic-bezier(0.32, 0.72, 0, 1), opacity 320ms cubic-bezier(0.32, 0.72, 0, 1)",
+                    willChange: "transform, opacity",
+                }}
+                className={`sticky top-0 -mx-4 sm:-mx-6 md:-mx-8 px-4 sm:px-6 md:px-8 pt-1.5 pb-1 space-y-1.5 ${
+                    headerHidden ? "pointer-events-none" : ""
                 }`}
             >
-                <div className="rounded-2xl border border-neutral-200/80 dark:border-white/[0.09] bg-white/75 dark:bg-[rgba(22,28,40,0.62)] backdrop-blur-[14px] shadow-[0_8px_32px_rgba(0,0,0,0.10)] dark:shadow-[0_12px_40px_rgba(0,0,0,0.38)] px-3.5 py-2 space-y-2 transition-all">
-                    <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
-                        {/* Left: Dataset Switcher & Compact Metadata Chips */}
-                        <div className="flex flex-wrap items-center gap-2 min-w-0">
-                            <div className="flex items-center gap-2 min-w-0">
-                                <span className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-[var(--accent-subtle)] text-[var(--accent)]">
-                                    <Database size={15} strokeWidth={1.6} />
+                <div className="relative rounded-[20px] border border-neutral-200/45 dark:border-white/[0.055] bg-white/45 dark:bg-[rgba(8,10,16,0.28)] backdrop-blur-[32px] backdrop-saturate-[200%] shadow-[0_8px_32px_rgba(15,23,42,0.05),inset_0_1px_0_rgba(255,255,255,0.45)] dark:shadow-[0_18px_48px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.08)] px-3 py-1.5 transition-all">
+                    {/* Clipped decorative ultra-soft refraction glow (no harsh white edge) */}
+                    <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden rounded-[20px]">
+                        <div className="absolute inset-x-8 top-0 h-px bg-gradient-to-r from-transparent via-white/15 to-transparent" />
+                        <div className="absolute -top-12 left-4 h-24 w-52 rounded-full bg-[var(--accent)]/12 blur-3xl" />
+                    </div>
+                    <div className="relative flex flex-col lg:flex-row lg:items-center justify-between gap-2.5">
+                        {/* Left: Dataset Switcher & Refined Typographic Metadata Strip */}
+                        <div className="flex flex-wrap items-center gap-3 min-w-0">
+                            <div className="flex items-center gap-2.5 min-w-0">
+                                <span className="flex h-7 w-7 shrink-0 items-center justify-center text-[var(--accent)] drop-shadow-[0_0_10px_color-mix(in_srgb,var(--accent)_55%,transparent)] transition-transform duration-200 hover:scale-110">
+                                    <Database size={18} strokeWidth={1.75} />
                                 </span>
                                 <Select
                                     size="sm"
                                     value={String(selectedId)}
                                     onChange={(e) => handleSelectDataset(e.target.value)}
                                     aria-label="Select dataset"
-                                    className="max-w-[240px] truncate font-medium"
+                                    className="max-w-[270px] truncate text-[13px] font-semibold tracking-[-0.015em]"
                                 >
                                     {datasets.map((ds) => (
                                         <option key={ds.id} value={String(ds.id)}>
@@ -671,61 +730,93 @@ export default function ExplorationsWorkspace({
                                 </Select>
                             </div>
 
-                            {rowCount != null && (
-                                <span className="px-2 py-0.5 rounded-md bg-neutral-100/80 dark:bg-white/[0.05] border border-neutral-200/70 dark:border-white/[0.08] font-mono tabular-nums text-[11px] text-[var(--text-muted)]">
-                                    {activeFilterCount > 0 && filteredRowCount != null
-                                        ? `${filteredRowCount.toLocaleString()} of ${rowCount.toLocaleString()} rows`
-                                        : `${rowCount.toLocaleString()} rows`}
-                                </span>
-                            )}
-                            {colCount != null && (
-                                <button
-                                    type="button"
-                                    onClick={() => handleTabChange("profile")}
-                                    title="Open Data Profile"
-                                    aria-label="Open Data Profile"
-                                    className="px-2 py-0.5 rounded-md bg-neutral-100/80 dark:bg-white/[0.05] border border-neutral-200/70 dark:border-white/[0.08] hover:border-[var(--accent)] font-mono tabular-nums text-[11px] text-[var(--text-muted)] cursor-pointer transition-colors"
-                                >
-                                    {colCount.toLocaleString()} cols
-                                </button>
-                            )}
-                            {(() => {
-                                const hRaw =
-                                    profile?.health?.score ??
-                                    profile?.overview?.health_score ??
-                                    profile?.health_score ??
-                                    advancedEda?.data_quality?.health_score ??
-                                    advancedEda?.data_quality?.overall_score ??
-                                    profile?.quality_score;
-                                if (hRaw == null || Number.isNaN(Number(hRaw))) return null;
-                                const hVal = Math.round(Number(hRaw));
-                                const tone =
-                                    hVal >= 85
-                                        ? "text-emerald-600 dark:text-emerald-400 border-emerald-500/25 bg-emerald-500/10"
-                                        : hVal >= 65
-                                            ? "text-amber-600 dark:text-amber-400 border-amber-500/25 bg-amber-500/10"
-                                            : "text-rose-600 dark:text-rose-400 border-rose-500/25 bg-rose-500/10";
-                                return (
+                            <div className="flex flex-wrap items-center gap-2 text-[12px] tracking-[-0.01em] tabular-nums text-[var(--text-muted)]">
+                                {rowCount != null && (
+                                    <span className="font-medium text-[var(--text)]/85">
+                                        {activeFilterCount > 0 && filteredRowCount != null
+                                            ? `${filteredRowCount.toLocaleString()} / ${rowCount.toLocaleString()} rows`
+                                            : `${rowCount.toLocaleString()} rows`}
+                                    </span>
+                                )}
+                                {rowCount != null && colCount != null && (
+                                    <span className="text-[var(--text-faint)]/60" aria-hidden="true">&middot;</span>
+                                )}
+                                {colCount != null && (
                                     <button
                                         type="button"
-                                        onClick={() => handleTabChange("quality")}
-                                        title="Open Data Quality"
-                                        className={`px-2 py-0.5 rounded-md border font-mono tabular-nums text-[11px] font-medium cursor-pointer transition-opacity hover:opacity-85 ${tone}`}
+                                        onClick={() => handleTabChange("profile")}
+                                        title="Open Data Profile"
+                                        aria-label="Open Data Profile"
+                                        className="font-medium text-[var(--text-muted)] hover:text-[var(--accent)] cursor-pointer transition-colors"
                                     >
-                                        Health {hVal}%
+                                        {colCount.toLocaleString()} cols
                                     </button>
-                                );
-                            })()}
+                                )}
+                                {(() => {
+                                    const hRaw =
+                                        profile?.health?.score ??
+                                        profile?.overview?.health_score ??
+                                        profile?.health_score ??
+                                        advancedEda?.data_quality?.health_score ??
+                                        advancedEda?.data_quality?.overall_score ??
+                                        profile?.quality_score;
+                                    if (hRaw == null || Number.isNaN(Number(hRaw))) return null;
+                                    const hVal = Math.round(Number(hRaw));
+                                    const textTone =
+                                        hVal >= 85
+                                            ? "text-emerald-600 dark:text-emerald-400"
+                                            : hVal >= 65
+                                                ? "text-amber-600 dark:text-amber-400"
+                                                : "text-rose-600 dark:text-rose-400";
+                                    const dotTone =
+                                        hVal >= 85
+                                            ? "bg-emerald-500 shadow-[0_0_8px_rgba(16,185,129,0.7)]"
+                                            : hVal >= 65
+                                                ? "bg-amber-500 shadow-[0_0_8px_rgba(245,158,11,0.7)]"
+                                                : "bg-rose-500 shadow-[0_0_8px_rgba(244,63,94,0.7)]";
+                                    return (
+                                        <>
+                                            <span className="text-[var(--text-faint)]/60" aria-hidden="true">&middot;</span>
+                                            <button
+                                                type="button"
+                                                onClick={() => handleTabChange("quality")}
+                                                title="Open Data Quality"
+                                                className={`inline-flex items-center gap-1.5 font-semibold cursor-pointer transition-opacity hover:opacity-80 ${textTone}`}
+                                            >
+                                                <span className={`h-1.5 w-1.5 rounded-full animate-pulse ${dotTone}`} />
+                                                <span>Health {hVal}%</span>
+                                            </button>
+                                        </>
+                                    );
+                                })()}
+                            </div>
                         </div>
 
                         {/* Right: Actions (no duplicate theme toggle or search; top bar owns both) */}
                         <div className="flex flex-wrap items-center gap-2 shrink-0">
+                            <span className="hidden lg:block h-4 w-px bg-neutral-300/60 dark:bg-white/[0.10] mr-0.5" aria-hidden="true" />
                             <span
-                                className="text-[11px] text-[var(--text-faint)] hidden xl:inline font-mono tabular-nums"
+                                className="text-[11.5px] tracking-[-0.01em] text-[var(--text-faint)] hidden xl:inline tabular-nums"
                                 title={`Last refreshed: ${new Date(lastUpdatedAt).toLocaleString()}`}
                             >
                                 {updatedLabel}
                             </span>
+
+                            {hasUnresolvedWarnings && (
+                                <button
+                                    type="button"
+                                    onClick={() => setIsWarningsOpen(true)}
+                                    title={`${profile.parse_warnings.length} parse warnings — click to inspect & fix`}
+                                    aria-label={`Open ${profile.parse_warnings.length} parse warnings`}
+                                    className="h-7 px-1.5 text-[12px] font-semibold inline-flex items-center gap-1.5 cursor-pointer transition-transform duration-150 hover:scale-105 tabular-nums bg-transparent border-0"
+                                >
+                                    <span className="relative flex h-2 w-2 shrink-0">
+                                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-rose-400 opacity-65" />
+                                        <span className="relative inline-flex rounded-full h-2 w-2 bg-rose-500 shadow-[0_0_8px_rgba(244,63,94,0.85)]" />
+                                    </span>
+                                    <span className="warn-red-live">{profile.parse_warnings.length}</span>
+                                </button>
+                            )}
 
                             <PalettePopover onNotify={showToast} />
 
@@ -856,19 +947,7 @@ export default function ExplorationsWorkspace({
                         </div>
                     )}
 
-                    {/* Parse warnings */}
-                    {profile?.parse_warnings?.length > 0 && (
-                        <details className="text-xs text-[var(--text-muted)]">
-                            <summary className="cursor-pointer font-medium text-[var(--warning)]">
-                                {profile.parse_warnings.length} parse warning(s)
-                            </summary>
-                            <ul className="mt-1 pl-4 list-disc space-y-0.5 text-[11px] font-mono">
-                                {profile.parse_warnings.slice(0, 10).map((w, i) => (
-                                    <li key={i}>Row {w.row}: {w.issue}</li>
-                                ))}
-                            </ul>
-                        </details>
-                    )}
+                    {/* Parse warnings moved to subtle inline header popover for razor-slim single-row chrome */}
 
                     {/* Active Filter & Cross-Filter Chips */}
                     {activeFilterCount > 0 && (
@@ -931,7 +1010,7 @@ export default function ExplorationsWorkspace({
                 {/* Mobile (<700px): Horizontally scrolling glass section bar */}
                 <nav
                     aria-label="Exploration sections"
-                    className="flex min-[700px]:hidden items-center gap-1 overflow-x-auto overflow-y-hidden [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden rounded-xl border border-neutral-200/80 dark:border-white/[0.09] bg-white/75 dark:bg-[rgba(22,28,40,0.62)] backdrop-blur-[14px] p-1 text-xs"
+                    className="flex min-[700px]:hidden items-center gap-1 overflow-x-auto overflow-y-hidden [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden rounded-2xl border border-white/75 dark:border-white/[0.09] bg-white/62 dark:bg-[rgba(22,28,40,0.62)] backdrop-blur-[20px] backdrop-saturate-[180%] shadow-[0_6px_20px_rgba(15,23,42,0.05),inset_0_1px_0_rgba(255,255,255,0.88)] p-1 text-xs"
                 >
                     {[
                         { id: "overview", label: "Overview", Icon: LayoutGrid },
@@ -1109,8 +1188,16 @@ export default function ExplorationsWorkspace({
                 {/* Desktop (>=700px): Premium Animated Floating Glass Dock */}
                 <nav
                     aria-label="Exploration sections"
-                    className="hidden min-[700px]:flex sticky top-[62px] self-start shrink-0 z-30 flex-col p-2 w-[162px] rounded-2xl border border-neutral-200/80 dark:border-white/[0.09] bg-white/80 dark:bg-[rgba(18,22,32,0.72)] backdrop-blur-[18px] shadow-[0_12px_40px_rgba(0,0,0,0.12)] dark:shadow-[0_20px_52px_rgba(0,0,0,0.52),inset_0_1px_0_rgba(255,255,255,0.08)]"
+                    style={{
+                        transform: headerHidden ? "translate3d(0, -48px, 0)" : "translate3d(0, 0, 0)",
+                        transition: "transform 380ms cubic-bezier(0.32, 0.72, 0, 1)",
+                        willChange: "transform",
+                    }}
+                    className="hidden min-[700px]:flex sticky top-[64px] self-start shrink-0 z-30 flex-col p-2 w-[164px] rounded-[22px] border border-white/55 dark:border-white/[0.055] bg-white/48 dark:bg-[rgba(8,10,16,0.34)] backdrop-blur-[32px] backdrop-saturate-[200%] shadow-[0_12px_36px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.55)] dark:shadow-[0_22px_56px_rgba(0,0,0,0.52),inset_0_1px_0_rgba(255,255,255,0.08)]"
                 >
+                    <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden rounded-[22px]">
+                        <div className="absolute inset-x-6 top-0 h-px bg-gradient-to-r from-transparent via-white/15 to-transparent" />
+                    </div>
                     <div className="px-2.5 pt-0.5 pb-1.5 flex items-center justify-between border-b border-neutral-200/60 dark:border-white/[0.06] mb-1.5">
                         <span className="text-[9.5px] font-semibold uppercase tracking-[0.14em] text-[var(--text-faint)]">
                             Sections
@@ -1133,6 +1220,15 @@ export default function ExplorationsWorkspace({
                         const activeIdx = Math.max(0, dockTabs.findIndex((t) => t.id === activeTab));
                         return (
                             <div className="relative flex flex-col gap-0.5">
+                                {/* Moving soft ambient glow behind active pill */}
+                                <div
+                                    aria-hidden="true"
+                                    style={{
+                                        transform: `translateY(${activeIdx * 36}px)`,
+                                        transition: "transform 320ms cubic-bezier(0.22, 1, 0.36, 1)"
+                                    }}
+                                    className="pointer-events-none absolute inset-x-2 top-0 h-[34px] rounded-full bg-[var(--accent)]/25 blur-lg opacity-70"
+                                />
                                 {/* Gliding GPU-accelerated active glass indicator pill */}
                                 <div
                                     aria-hidden="true"
@@ -1195,6 +1291,46 @@ export default function ExplorationsWorkspace({
                     })()}
                 </nav>
             </div>
+
+            {/* Parse Warnings & Dataset Fix Drawer */}
+            <ParseWarningsDrawer
+                isOpen={isWarningsOpen}
+                onClose={() => setIsWarningsOpen(false)}
+                warnings={profile?.parse_warnings || []}
+                datasetName={activeDataset?.original_filename || activeDataset?.name || ""}
+                onApplyFix={(step, mode) => {
+                    addCleaningStep(step);
+                    showToast(
+                        mode === "permanent"
+                            ? `Queued permanent fix: ${step.label}`
+                            : `Applied locally: ${step.label}`,
+                        "success"
+                    );
+                }}
+                onAllResolved={async (mode, fixIds) => {
+                    const nextMap = { ...resolvedWarningIds, [String(selectedId)]: true };
+                    setResolvedWarningIds(nextMap);
+                    try {
+                        localStorage.setItem("sightloom_resolved_warnings", JSON.stringify(nextMap));
+                    } catch {
+                        // ignore storage errors
+                    }
+                    if (mode === "permanent" && selectedId) {
+                        try {
+                            await updateDatasetOverrides(selectedId, {
+                                parse_warnings_resolved: true,
+                                applied_fixes: fixIds
+                            });
+                            showToast("Saved fixes permanently to dataset preferences", "success");
+                        } catch {
+                            showToast("Resolved locally (could not save permanently)", "warning");
+                        }
+                    } else {
+                        showToast("All warnings resolved locally", "success");
+                    }
+                }}
+                onOpenQuality={() => handleTabChange("quality")}
+            />
 
             {/* Global Filter Builder Drawer */}
             <GlobalFilterDrawer

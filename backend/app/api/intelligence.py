@@ -15,6 +15,7 @@ from typing import Any, Dict, Optional
 from fastapi import APIRouter, Depends, HTTPException, Query, Response, status
 from sqlalchemy.orm import Session
 
+from app.analytics.analytics_cache import get_cached_analytics, set_cached_analytics
 from app.analytics.exploration_engine import apply_exploration_filters
 from app.analytics.ingestion import load_dataset_overrides
 from app.analytics.intelligence.orchestrator import generate_universal_intelligence
@@ -74,12 +75,26 @@ def _load_and_run_intelligence(
     storage = get_storage_service()
     try:
         file_path = storage.get_accessible_path(dataset.stored_path)
+        cache_bucket = "universal_intel_ai" if use_ai else "universal_intel_det"
+
+        # Fast-path: serve straight from multi-tenant disk/memory cache BEFORE loading CSV
+        if not parsed_filters and not force_regenerate:
+            cached_pkg, hit_ms = get_cached_analytics(dataset.workspace_id, dataset.id, str(file_path), cache_bucket)
+            if cached_pkg is not None:
+                try:
+                    pkg = UniversalIntelligencePackage.model_validate(cached_pkg)
+                    pkg.is_cached = True
+                    pkg.execution_time_ms = round(float(hit_ms), 2)
+                    return pkg
+                except Exception:
+                    pass
+
         overrides = load_dataset_overrides(dataset.id)
         df, _ = load_dataset_safe(file_path, dataset.file_type, dataset_id=dataset.id, overrides=overrides)
         if parsed_filters:
             df = apply_exploration_filters(df, parsed_filters)
 
-        return generate_universal_intelligence(
+        pkg = generate_universal_intelligence(
             dataset=dataset,
             df=df,
             file_path=str(file_path),
@@ -91,6 +106,15 @@ def _load_and_run_intelligence(
             filters=parsed_filters,
             correlation_id=cid,
         )
+        if not parsed_filters:
+            set_cached_analytics(
+                dataset.workspace_id,
+                dataset.id,
+                str(file_path),
+                cache_bucket,
+                pkg.model_dump(mode="json") if hasattr(pkg, "model_dump") else pkg,
+            )
+        return pkg
     except FileNotFoundError:
         logger.warning(f"[intel:{cid}] Dataset file unavailable ds={dataset_id}")
         raise HTTPException(

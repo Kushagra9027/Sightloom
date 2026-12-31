@@ -63,6 +63,11 @@ def enforce_limit(
     export_format: Optional[str] = None,
 ) -> None:
     """Raise HTTP 402 with structured JSON when a user exceeds their plan limit."""
+    from app.core.config import settings
+
+    if not getattr(settings, "ENFORCE_PLAN_LIMITS", True):
+        return
+
     plan = get_user_plan(user)
     limits = get_plan_limits(plan)
 
@@ -77,6 +82,10 @@ def enforce_limit(
                     "format": export_format.lower(),
                     "allowed_formats": allowed,
                     "upgrade_url": "/pricing",
+                    "message": (
+                        f"{export_format.upper()} export isn't included on the {limits['name']} plan "
+                        f"(available: {', '.join(fmt.upper() for fmt in allowed)}). Upgrade to unlock it."
+                    ),
                 },
             )
         return
@@ -86,6 +95,7 @@ def enforce_limit(
         return
 
     if used >= limit_val:
+        label = limit_key.replace("_", " ")
         raise HTTPException(
             status_code=status.HTTP_402_PAYMENT_REQUIRED,
             detail={
@@ -94,5 +104,9 @@ def enforce_limit(
                 "limit": limit_val,
                 "used": used,
                 "upgrade_url": "/pricing",
+                "message": (
+                    f"{limits['name']} plan limit reached ({used}/{limit_val} {label}). "
+                    f"Delete an existing item or upgrade your plan to add more."
+                ),
             },
         )

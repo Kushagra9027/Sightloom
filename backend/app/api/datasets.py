@@ -323,13 +323,29 @@ def get_dataset_profile(
         if refresh:
             invalidate_dataset_cache(dataset_id)
         file_path = storage.get_accessible_path(dataset.stored_path)
+
+        cached_profile, hit_latency = get_cached_analytics(dataset.workspace_id, dataset.id, file_path, "profile")
+        if cached_profile is not None:
+            return {
+                **cached_profile,
+                "_cached": True,
+                "_latency_ms": hit_latency
+            }
+
+        start_time = time.perf_counter()
         df, _ = load_dataset_safe(file_path, dataset.file_type, dataset_id=dataset.id)
         profile = profile_dataset(df)
 
-        return {
+        result = {
             "dataset_id": dataset.id,
             "dataset_name": dataset.name,
             **profile
+        }
+        set_cached_analytics(dataset.workspace_id, dataset.id, file_path, "profile", result)
+        return {
+            **result,
+            "_cached": False,
+            "_latency_ms": round((time.perf_counter() - start_time) * 1000, 2)
         }
 
     except FileNotFoundError:
@@ -499,11 +515,23 @@ def get_dataset_insights(
 
     try:
         file_path = storage.get_accessible_path(dataset.stored_path)
+
+        cached_insights, _ = get_cached_analytics(dataset.workspace_id, dataset.id, file_path, "insights")
+        if cached_insights is not None:
+            return cached_insights
+
         df, _ = load_dataset_safe(file_path, dataset.file_type, dataset_id=dataset.id)
         insights_res = generate_statistical_insights(
             df=df,
             dataset_name=dataset.name,
             dataset_id=dataset.id
+        )
+        set_cached_analytics(
+            dataset.workspace_id,
+            dataset.id,
+            file_path,
+            "insights",
+            insights_res.model_dump() if hasattr(insights_res, "model_dump") else insights_res,
         )
         return insights_res
 

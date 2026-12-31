@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useCallback, useEffect, useRef } from "react";
+import { createPortal } from "react-dom";
 import { BarChart3, Table2, Download, Maximize2, X, HelpCircle, RotateCcw } from "lucide-react";
 import { Card, IconButton, SegmentedControl, Chip } from "../../ui";
 import { usePalette } from "../../../context/PaletteContext";
@@ -363,16 +364,15 @@ export default function HyperChartCard({
                 </div>
             </Card>
 
-            {/* Expanded Modal */}
-            {isExpanded && (
+            {/* Expanded Modal (portaled to body so it always centers in the viewport) */}
+            {isExpanded && typeof document !== "undefined" && createPortal(
                 <div
-                    style={{ zIndex: "var(--z-modal)" }}
-                    className="fixed inset-0 bg-black/60 flex items-center justify-center p-4 sm:p-8"
+                    style={{ zIndex: 9999 }}
+                    className="modal-backdrop-in fixed inset-0 bg-black/65 backdrop-blur-[6px] flex items-center justify-center p-4 sm:p-8"
                     onClick={() => setIsExpanded(false)}
                 >
                     <div
-                        style={{ borderRadius: "var(--radius-xl)", boxShadow: "var(--shadow-2)" }}
-                        className="w-full max-w-6xl border border-[var(--border-strong)] bg-[var(--surface)] p-6 flex flex-col max-h-[94vh] overflow-hidden"
+                        className="modal-glass-in w-full max-w-6xl rounded-[24px] border border-white/60 dark:border-white/[0.10] bg-white/92 dark:bg-[rgba(10,13,20,0.88)] backdrop-blur-[28px] backdrop-saturate-[180%] shadow-[0_32px_84px_rgba(0,0,0,0.56),inset_0_1px_0_rgba(255,255,255,0.14)] p-6 flex flex-col max-h-[92vh] overflow-hidden"
                         onClick={(e) => e.stopPropagation()}
                     >
                         <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[var(--border)] mb-4 shrink-0">
@@ -401,7 +401,8 @@ export default function HyperChartCard({
                             )}
                         </div>
                     </div>
-                </div>
+                </div>,
+                document.body
             )}
         </>
     );

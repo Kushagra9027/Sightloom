@@ -1,7 +1,7 @@
 import React, { useEffect, useState, useRef } from "react";
 import GlassSelect from "./common/GlassSelect";
 import { UploadCloud, FileText, CheckCircle2, AlertCircle, Loader2, X } from "lucide-react";
-import API from "../services/api";
+import API, { formatApiError } from "../services/api";
 
 export default function DatasetUpload({ onUploaded }) {
     const [workspaces, setWorkspaces] = useState([]);
@@ -147,8 +147,10 @@ export default function DatasetUpload({ onUploaded }) {
             }
         } catch (err) {
             setError(
-                err.response?.data?.detail ||
-                "Dataset upload failed. Please verify the file structure and try again."
+                formatApiError(
+                    err,
+                    "Dataset upload failed. Please verify the file structure and try again."
+                )
             );
         } finally {
             setUploading(false);

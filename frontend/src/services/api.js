@@ -340,6 +340,39 @@ export const getAllPredictionJobs = (workspaceId = null) =>
     API.get("/predictions/jobs", { params: workspaceId ? { workspace_id: workspaceId } : {} });
 export const updateUserAvatar = (avatarDataUrl) => API.put("/auth/avatar", { avatar_data_url: avatarDataUrl });
 export const deleteUserAvatar = () => API.delete("/auth/avatar");
+export const formatApiError = (err, fallback = "Something went wrong. Please try again.") => {
+    const detail = err?.response?.data?.detail;
+    if (typeof detail === "string" && detail.trim()) return detail;
+    if (Array.isArray(detail) && detail.length > 0) {
+        const first = detail[0];
+        if (typeof first === "string") return first;
+        if (first?.msg) return String(first.msg);
+    }
+    if (detail && typeof detail === "object") {
+        if (typeof detail.message === "string" && detail.message.trim()) return detail.message;
+        const code = String(detail.code || "");
+        if (code === "PLAN_LIMIT_DATASETS") {
+            const planName = detail.plan ? `${String(detail.plan).charAt(0).toUpperCase()}${String(detail.plan).slice(1)}` : "Current";
+            return `${planName} plan limit reached (${detail.used ?? "?"}/${detail.limit ?? "?"} datasets). Delete an old dataset or upgrade your plan to upload more.`;
+        }
+        if (code === "EXPORT_FORMAT_NOT_INCLUDED") {
+            return `${String(detail.format || "This").toUpperCase()} export isn't included on your current plan. Upgrade to unlock it.`;
+        }
+        if (code.startsWith("PLAN_LIMIT_")) {
+            const resource = code.replace("PLAN_LIMIT_", "").toLowerCase().replace(/_/g, " ");
+            return `Plan limit reached (${detail.used ?? "?"}/${detail.limit ?? "?"} ${resource}). Upgrade your plan to continue.`;
+        }
+        if (typeof detail.error === "string" && detail.error.trim()) return detail.error;
+    }
+    if (typeof err?.response?.data?.message === "string" && err.response.data.message.trim()) {
+        return err.response.data.message;
+    }
+    if (typeof err?.message === "string" && err.message.trim() && !/status code/i.test(err.message)) {
+        return err.message;
+    }
+    return fallback;
+};
+
 export const uploadDataset = (workspaceId, formData, onUploadProgress) =>
     API.post(`/datasets/upload/${workspaceId}`, formData, {
         headers: { "Content-Type": "multipart/form-data" },

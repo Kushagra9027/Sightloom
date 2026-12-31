@@ -271,8 +271,10 @@ def classify_user_intent(
         r"\b(missing|null|duplicate|duplicates|duplicated|distinct|unique count)\b",
         # Time Series
         r"\b(trend|trends|monthly|daily|yearly|quarterly|period over period|over time)\b",
-        # Summaries
+        # Summaries & Business Health
         r"\b(overview|summarize|summary|explore|recommend|recommendation|insights)\b",
+        r"how\s+(?:is|are)\s+(?:my|the|our)?\s*(?:business|sales|revenue|company|store|performance|data)\s+doing",
+        r"overall\s+(?:status|health|performance)",
     ]
 
     has_analytic_keyword = any(re.search(kw, q_lower) for kw in analytical_keywords)

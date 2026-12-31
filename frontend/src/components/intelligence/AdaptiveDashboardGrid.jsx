@@ -19,6 +19,15 @@ import HyperChartCard from "../explorations/hypercharts/HyperChartCard";
 import LiquidDonutChart from "../explorations/hypercharts/LiquidDonutChart";
 import { CHART_SURFACE, formatCompactNumber } from "../explorations/hypercharts/chartTheme";
 
+const stripStatJargon = (text) => {
+    if (!text) return "";
+    return String(text)
+        .replace(/\s*\([^)]*(?:pearson|spearman|p[-\s]?value|tukey|z[-\s]?score|iqr|r\s*=|ρ\s*=)[^)]*\)/gi, "")
+        .replace(/\s*(?:pearson|spearman|tukey|z[-\s]?score)[^.,;)]*/gi, "")
+        .replace(/\s{2,}/g, " ")
+        .trim();
+};
+
 const TIER_STYLES = {
     strong: "text-[var(--success)] border-[var(--success)]/40",
     moderate: "text-[var(--accent)] border-[var(--border)]",
@@ -225,7 +234,9 @@ export default function AdaptiveDashboardGrid({
         return () => window.removeEventListener("keydown", onKey);
     }, [drilldownChart, selectedKpi]);
 
-    const kpis = overview?.kpis || [];
+    const kpis = (overview?.kpis || []).filter(
+        (k) => k && k.formatted_value != null && String(k.formatted_value).trim() !== "" && String(k.formatted_value).trim() !== "--"
+    );
     const charts = overview?.charts || [];
     if (!kpis.length && !charts.length) return null;
 
@@ -267,7 +278,7 @@ export default function AdaptiveDashboardGrid({
                     </div>
                     {overview.hero_finding_summary && (
                         <p className="relative text-[15px] sm:text-[17px] font-medium text-[var(--text)] leading-[1.55] tracking-[-0.015em] max-w-4xl">
-                            {overview.hero_finding_summary}
+                            {stripStatJargon(overview.hero_finding_summary)}
                         </p>
                     )}
                 </div>
@@ -277,7 +288,7 @@ export default function AdaptiveDashboardGrid({
             {kpis.length > 0 && (
                 <div className={`grid gap-3 ${
                     kpis.length === 5
-                        ? "grid-cols-2 sm:grid-cols-3 min-[1180px]:grid-cols-5"
+                        ? "grid-cols-1 sm:grid-cols-3 min-[1180px]:grid-cols-5"
                         : kpis.length === 3
                             ? "grid-cols-1 sm:grid-cols-3"
                             : kpis.length === 2
@@ -292,15 +303,15 @@ export default function AdaptiveDashboardGrid({
                                 setSqlCopied(false);
                                 setSelectedKpi(kpi);
                             }}
-                            className="group relative overflow-hidden p-4 rounded-2xl border border-neutral-200/80 dark:border-white/[0.09] bg-white/80 dark:bg-[rgba(18,22,32,0.62)] backdrop-blur-[14px] hover:border-[var(--accent)]/50 hover:-translate-y-[1px] hover:shadow-[0_14px_34px_rgba(0,0,0,0.10)] dark:hover:shadow-[0_18px_42px_rgba(0,0,0,0.45),0_0_24px_rgba(139,92,246,0.08)] transition-all duration-200 flex flex-col justify-between gap-2.5 cursor-pointer text-left"
+                            className="group relative overflow-hidden p-4 rounded-2xl border border-neutral-200/80 dark:border-white/[0.09] bg-white/80 dark:bg-[rgba(18,22,32,0.62)] backdrop-blur-[14px] hover:border-[var(--accent)]/50 hover:-translate-y-[2px] hover:shadow-[0_14px_34px_rgba(0,0,0,0.10)] dark:hover:shadow-[0_18px_42px_rgba(0,0,0,0.45),0_0_24px_rgba(139,92,246,0.08)] transition-all duration-[180ms] flex flex-col justify-between gap-2.5 cursor-pointer text-left"
                         >
                             <div
                                 aria-hidden="true"
                                 className="pointer-events-none absolute inset-x-0 top-0 h-px bg-gradient-to-r from-transparent via-white/20 to-transparent"
                             />
                             <div className="space-y-1.5">
-                                <div className="flex items-center justify-between gap-2">
-                                    <span className="text-[12.5px] font-medium text-[var(--text-muted)] truncate">
+                                <div className="flex items-start justify-between gap-2">
+                                    <span className="text-[12.5px] font-medium text-[var(--text-muted)] leading-snug">
                                         {kpi.label}
                                     </span>
                                     <div className="flex items-center gap-1.5 shrink-0">
@@ -342,7 +353,7 @@ export default function AdaptiveDashboardGrid({
 
                             <div className="space-y-1.5 pt-2 border-t border-neutral-200/70 dark:border-white/[0.07]">
                                 <p className="text-[12px] text-[var(--text-muted)] leading-snug line-clamp-2">
-                                    {kpi.why_important || kpi.explanation}
+                                    {stripStatJargon(kpi.why_important || kpi.explanation)}
                                 </p>
                                 <div className="flex items-center justify-between gap-2 text-[11px] font-medium">
                                     <span className="inline-flex items-center gap-1 text-[var(--text-faint)] group-hover:text-[var(--accent)] transition-colors truncate">

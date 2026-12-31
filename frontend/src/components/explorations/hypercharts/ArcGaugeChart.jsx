@@ -38,9 +38,12 @@ export default function ArcGaugeChart({
     const currentSweepDeg = totalSweepDeg * percent;
     const currentAngleDeg = startAngleDeg + currentSweepDeg;
 
-    const radius = (size / 2) - strokeWidth - 4;
+    // Scale stroke & typography proportionally so the glowing tip dot never overlaps the label
+    const effStroke = Math.min(strokeWidth, Math.max(6, Math.round(size * 0.085)));
+    const radius = (size / 2) - effStroke - 4;
     const cx = size / 2;
-    const cy = (size / 2) + 12;
+    const cy = (size / 2) + (size <= 120 ? 8 : 12);
+    const centerFontPx = Math.max(14, Math.round(size * 0.19));
 
     const degToRad = (deg) => (deg * Math.PI) / 180;
 
@@ -87,7 +90,7 @@ export default function ArcGaugeChart({
                         d={bgPath}
                         fill="none"
                         stroke="currentColor"
-                        strokeWidth={strokeWidth}
+                        strokeWidth={effStroke}
                         strokeLinecap="round"
                         className="text-neutral-200/60 dark:text-neutral-800/80"
                     />
@@ -98,7 +101,7 @@ export default function ArcGaugeChart({
                             d={activePath}
                             fill="none"
                             stroke={`url(#${activeGradId})`}
-                            strokeWidth={strokeWidth}
+                            strokeWidth={effStroke}
                             strokeLinecap="round"
                             filter={`url(#${idPrefix}_chartGlow)`}
                             className="transition-all duration-700 ease-out"
@@ -110,7 +113,7 @@ export default function ArcGaugeChart({
                         <circle
                             cx={tipX}
                             cy={tipY}
-                            r={strokeWidth * 0.42}
+                            r={effStroke * 0.42}
                             fill="#FFFFFF"
                             stroke="#00F59B"
                             strokeWidth="2"
@@ -123,13 +126,16 @@ export default function ArcGaugeChart({
                 {/* Center Metric Callout */}
                 <div
                     className="absolute inset-0 flex flex-col items-center justify-center pointer-events-none"
-                    style={{ paddingTop: strokeWidth }}
+                    style={{ paddingTop: effStroke + 2 }}
                 >
-                    <span className="text-2xl sm:text-3xl font-extrabold font-mono tracking-tight text-neutral-900 dark:text-white">
+                    <span
+                        className="font-extrabold font-mono tabular-nums tracking-tight leading-none text-neutral-900 dark:text-white"
+                        style={{ fontSize: `${centerFontPx}px` }}
+                    >
                         {unit === "%" ? `${Math.round(clampedVal)}%` : formatValueWithContext(clampedVal, metricName)}
                     </span>
                     {title && (
-                        <span className="text-[11px] font-medium text-neutral-500 dark:text-neutral-400 mt-0.5 max-w-[120px] text-center truncate">
+                        <span className="text-[10px] font-medium text-neutral-500 dark:text-neutral-400 mt-1 max-w-[120px] text-center truncate">
                             {title}
                         </span>
                     )}

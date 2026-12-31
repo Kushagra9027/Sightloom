@@ -638,9 +638,11 @@ def execute_query_plan(df: pd.DataFrame, plan: StructuredQueryPlan) -> Execution
         AnalyticalOperation.TREND_SUMMARY,
         AnalyticalOperation.PERIOD_OVER_PERIOD,
     ):
+        from app.analytics.date_parser import parse_dates_smart
+
         time_col = plan.time_column
         columns_used = list(set([time_col] + ([target_col] if target_col else [])))
-        dt_series = pd.to_datetime(working_df[time_col], errors="coerce")
+        dt_series, _fmt = parse_dates_smart(working_df[time_col])
         valid_mask = dt_series.notna()
 
         time_df = working_df[valid_mask].copy()
@@ -653,10 +655,8 @@ def execute_query_plan(df: pd.DataFrame, plan: StructuredQueryPlan) -> Execution
             "quarter": "QS",
             "year": "YS"
         }
-        freq = granularity_map.get(
-            plan.time_granularity.value if plan.time_granularity else "month",
-            "MS"
-        )
+        gran_name = plan.time_granularity.value if plan.time_granularity else "month"
+        freq = granularity_map.get(gran_name, "MS")
 
         time_df = time_df.set_index("_dt_index")
 
@@ -667,18 +667,46 @@ def execute_query_plan(df: pd.DataFrame, plan: StructuredQueryPlan) -> Execution
             resampled = time_df.resample(freq).size()
             agg_func_str = "count"
 
-        resampled = resampled.dropna().tail(limit)
+        resampled = resampled.dropna()
+        is_ranked_period = bool(
+            plan.sort_order in ("asc", "desc")
+            and limit is not None
+            and limit < len(resampled)
+        )
+
+        if is_ranked_period:
+            resampled = resampled.sort_values(ascending=(plan.sort_order == "asc")).head(limit)
+        else:
+            resampled = resampled.tail(limit)
 
         data_points = []
         for dt_idx, val in resampled.items():
             formatted_date = dt_idx.strftime("%Y-%m-%d")
+            period_label = (
+                dt_idx.strftime("%B %Y") if gran_name == "month"
+                else f"Q{((dt_idx.month - 1) // 3) + 1} {dt_idx.year}" if gran_name == "quarter"
+                else dt_idx.strftime("%Y") if gran_name == "year"
+                else formatted_date
+            )
+            num_val = round(float(val), 2)
+            if float(num_val).is_integer():
+                num_val = int(num_val)
             data_points.append({
                 "period": formatted_date,
-                "value": round(float(val), 2)
+                "label": period_label,
+                "value": num_val
             })
 
         metric_name = f"time_series_{target_col or 'records'}"
-        if len(data_points) >= 2:
+        if is_ranked_period and data_points:
+            winner = data_points[0]
+            summary_metric = winner["value"]
+            direction_word = "lowest" if plan.sort_order == "asc" else "highest"
+            val_fmt = f"{winner['value']:,}" if isinstance(winner["value"], int) else f"{winner['value']:,.2f}"
+            formatted_insights.append(
+                f"{winner['label']} had the {direction_word} {agg_func_str} of '{target_col or 'records'}' at {val_fmt}."
+            )
+        elif len(data_points) >= 2:
             first_val = data_points[0]["value"]
             last_val = data_points[-1]["value"]
             pct_change = round(((last_val - first_val) / abs(first_val)) * 100.0, 2) if first_val != 0 else 0.0
