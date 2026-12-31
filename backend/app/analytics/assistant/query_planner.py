@@ -1,3 +1,4 @@
+import difflib
 import json
 import logging
 import re
@@ -298,6 +299,177 @@ def _extract_value_filters(
     return filters
 
 
+_ANALYTICAL_VOCAB = {
+    "average", "mean", "median", "total", "sum", "count", "value", "order",
+    "orders", "revenue", "sales", "amount", "region", "category", "month",
+    "quarter", "year", "week", "daily", "monthly", "yearly", "highest", "lowest",
+    "best", "worst", "returned", "return", "churn", "rate", "discount",
+    "delivery", "rating", "quantity", "price", "profit", "margin", "correlation",
+    "compare", "breakdown", "outliers", "missing", "duplicates", "summary",
+}
+
+
+def _build_fuzzy_vocab(schema_info: Dict[str, Any]) -> List[str]:
+    vocab = set(_ANALYTICAL_VOCAB)
+    for col_meta in (schema_info.get("columns") or []) if isinstance(schema_info, dict) else []:
+        if isinstance(col_meta, dict):
+            name = str(col_meta.get("name") or "")
+            if name:
+                for tok in re.findall(r"[a-zA-Z0-9]+", name.lower()):
+                    if len(tok) >= 3:
+                        vocab.add(tok)
+            for tv in (col_meta.get("top_values") or []):
+                val = tv.get("value") if isinstance(tv, dict) else tv
+                if val is not None:
+                    for tok in re.findall(r"[a-zA-Z]+", str(val).lower()):
+                        if len(tok) >= 3:
+                            vocab.add(tok)
+            for sv in (col_meta.get("sample_values") or []):
+                if sv is not None:
+                    for tok in re.findall(r"[a-zA-Z]+", str(sv).lower()):
+                        if len(tok) >= 3:
+                            vocab.add(tok)
+    return sorted(vocab)
+
+
+def _normalize_question_typos(question: str, schema_info: Dict[str, Any]) -> str:
+    """Fuzzy-corrects minor typos in column names, categorical values, and analytical keywords."""
+    vocab = _build_fuzzy_vocab(schema_info)
+    vocab_set = set(vocab)
+    skip = {
+        "the", "and", "for", "with", "that", "this", "from", "what", "which",
+        "when", "where", "how", "are", "was", "were", "has", "have", "had",
+        "not", "but", "you", "your", "our", "all", "can", "most", "more",
+        "less", "than", "into", "over", "under", "about", "been", "does",
+        "yeah", "yes", "yep", "yup", "sure", "okay", "then", "also", "just",
+        "doing", "show", "give", "tell", "list", "find", "please", "mean",
+    }
+
+    def _replace_tok(match: re.Match) -> str:
+        tok = match.group(0)
+        low = tok.lower()
+        if len(low) < 4 or low in vocab_set or low in skip or not low.isalpha():
+            return tok
+        hits = difflib.get_close_matches(low, vocab, n=1, cutoff=0.78)
+        if not hits:
+            return tok
+        fixed = hits[0]
+        return fixed.capitalize() if tok[0].isupper() else fixed
+
+    return re.sub(r"\b[A-Za-z]{4,}\b", _replace_tok, question)
+
+
+def _pick_primary_measure(
+    schema_info: Dict[str, Any],
+    eligible_metrics: List[str],
+    num_cols: List[str],
+) -> Optional[str]:
+    """Selects the single best additive primary measure for unqualified 'best/worst/top/AOV' questions."""
+    candidates = [c for c in eligible_metrics] if eligible_metrics else list(num_cols)
+    if not candidates:
+        return None
+    raw_meta = {
+        str(c.get("name")): c
+        for c in (schema_info.get("columns") or [])
+        if isinstance(c, dict) and c.get("name")
+    }
+    money_re = re.compile(r"(revenue|total|amount|sales|gmv|income|subtotal|item_total|gross|net_sales|spend|value)", re.I)
+    non_primary_re = re.compile(r"(^id$|_id$|price|unit_price|rate|pct|percent|discount|rating|score|stars|lucky|random|noise|rank|index|year|month|day|days|duration|age|zip|postal|code|phone)", re.I)
+    qty_re = re.compile(r"(quantity|qty|units|count)", re.I)
+
+    def _score(col: str) -> tuple:
+        meta = raw_meta.get(col, {})
+        role = str(meta.get("semantic_role") or meta.get("semantic_type") or "").lower()
+        is_money = 1 if ("money" in role or "currency" in role or money_re.search(col)) else 0
+        is_non_primary = 1 if non_primary_re.search(col) or ("price" in role or "rate" in role or "rating" in role) else 0
+        is_qty = 1 if qty_re.search(col) else 0
+        is_additive = 1 if meta.get("is_additive", True) and not is_non_primary else 0
+        # Higher is better: additive money > additive other > qty > non-primary
+        return (is_additive, is_money, 1 - is_qty, 1 - is_non_primary)
+
+    return max(candidates, key=_score)
+
+
+def _find_boolean_rate_column(q_lower: str, schema_info: Dict[str, Any]) -> Optional[str]:
+    """Finds a boolean/Yes-No column matching rate/frequency terms like 'returned most' or 'churn rate'."""
+    raw_cols = schema_info.get("columns", []) if isinstance(schema_info, dict) else []
+    q_words = set(re.findall(r"[a-z]+", q_lower))
+    q_stems = {w.rstrip("s") for w in q_words if len(w) >= 3}
+    for stem in list(q_stems):
+        if stem.endswith("ed") and len(stem) > 4:
+            q_stems.add(stem[:-2])
+        if stem.endswith("ing") and len(stem) > 5:
+            q_stems.add(stem[:-3])
+
+    for col_meta in raw_cols:
+        if not isinstance(col_meta, dict):
+            continue
+        col_name = str(col_meta.get("name") or "")
+        if not col_name:
+            continue
+        sem = str(col_meta.get("semantic_type", "")).lower()
+        dtype = str(col_meta.get("dtype", "")).lower()
+        top_vals = {
+            str(tv.get("value") if isinstance(tv, dict) else tv).strip().lower()
+            for tv in (col_meta.get("top_values") or [])
+        }
+        is_bool_like = (
+            sem in ("binary", "boolean", "bool")
+            or "bool" in dtype
+            or (0 < len(top_vals) <= 2 and top_vals.issubset({"yes", "no", "y", "n", "true", "false", "0", "1"}))
+        )
+        if not is_bool_like:
+            continue
+        col_tokens = re.findall(r"[a-z]+", col_name.lower())
+        col_stems = set()
+        for ct in col_tokens:
+            col_stems.add(ct)
+            col_stems.add(ct.rstrip("s"))
+            if ct.endswith("ed") and len(ct) > 4:
+                col_stems.add(ct[:-2])
+        if col_stems & q_stems:
+            return col_name
+    return None
+
+
+def _resolve_followup_question(
+    question: str,
+    recent_messages: Optional[List[Dict[str, str]]],
+    schema_info: Dict[str, Any],
+) -> Optional[str]:
+    """Resolves short affirmative ('yeah', 'ok do it') or filter-swap ('and for the South?') follow-ups."""
+    if not recent_messages:
+        return None
+    q_clean = re.sub(r"[!?.]+$", "", question.strip().lower()).strip()
+
+    affirmative = q_clean in {
+        "yeah", "yes", "yep", "yup", "sure", "ok", "okay", "ok do it",
+        "do it", "go ahead", "please do", "proceed", "run it", "yes please",
+    }
+    if affirmative:
+        for msg in reversed(recent_messages):
+            if (msg or {}).get("role") == "user":
+                prev = str((msg or {}).get("content") or "").strip()
+                prev_low = re.sub(r"[!?.]+$", "", prev.lower()).strip()
+                if prev and prev_low != q_clean and prev_low not in {"yeah", "yes", "ok", "okay", "do it", "ok do it"}:
+                    return prev
+        return None
+
+    swap_match = re.match(r"^(?:and\s+(?:for|in|about)|what\s+about|how\s+about)\s+(?:the\s+)?(.+)$", q_clean)
+    if swap_match:
+        new_val = swap_match.group(1).strip()
+        for msg in reversed(recent_messages):
+            if (msg or {}).get("role") == "user":
+                prev = str((msg or {}).get("content") or "").strip()
+                if prev and not re.match(r"^(?:and|what about|how about|yes|yeah|ok)", prev.lower()):
+                    prev_filters = _extract_value_filters(prev, schema_info)
+                    if prev_filters:
+                        old_val = str(prev_filters[0].value)
+                        return re.sub(re.escape(old_val), new_val, prev, flags=re.IGNORECASE)
+                    return f"{prev} for {new_val}"
+    return None
+
+
 def _extract_recent_context_columns(
     recent_messages: Optional[List[Dict[str, str]]],
     candidate_cols: List[str],
@@ -326,9 +498,17 @@ def generate_heuristic_plan(
     Uses universal semantic type awareness, identifier exclusions, and schema analysis.
     """
     cleaned = disarm_prompt_injections(question)
+
+    # 0a. Resolve conversational follow-ups ('yeah', 'ok do it', 'and for the South?')
+    followup_resolved = _resolve_followup_question(cleaned, recent_messages, schema_info)
+    if followup_resolved:
+        cleaned = disarm_prompt_injections(followup_resolved)
+
+    # 0b. Fuzzy-correct minor typos ('revenu' -> 'revenue', 'nrth' -> 'North', 'vlaue' -> 'value')
+    cleaned = _normalize_question_typos(cleaned, schema_info)
     q_lower = cleaned.lower()
 
-    # 0. Deterministic Intent Classification Priority
+    # 0c. Deterministic Intent Classification Priority
     intent, immediate_msg = classify_user_intent(cleaned, schema_info)
     if intent != UserIntent.ANALYTICAL_QUERY:
         return StructuredQueryPlan(
@@ -340,6 +520,23 @@ def generate_heuristic_plan(
 
     raw_cols = schema_info.get("columns", [])
     cols = [c["name"] if isinstance(c, dict) else str(c) for c in raw_cols]
+
+    # 0d. Refuse clearly when user asks for profit/margin/ROI without matching or cost columns
+    if re.search(r"\b(profit|profits|net income|gross margin|profit margin|roi)\b", q_lower):
+        cols_lower = {c.lower() for c in cols}
+        has_profit_col = any(re.search(r"(profit|margin|net_income|roi)", c) for c in cols_lower)
+        has_cost_col = any(re.search(r"(cost|expense|cogs)", c) for c in cols_lower)
+        if not has_profit_col and not has_cost_col:
+            return StructuredQueryPlan(
+                operation=AnalyticalOperation.UNSUPPORTED,
+                intent=UserIntent.UNSUPPORTED,
+                clarification_message=(
+                    "I can't calculate profit or margin because this dataset has no cost, expense, or profit column. "
+                    "I can analyze revenue, volume, discounts, or returns instead."
+                ),
+                unsupported_reason="Missing cost/expense/profit column required to compute profit or margin.",
+                confidence=0.98,
+            )
 
     # Universal semantic resolution
     id_cols = [
@@ -385,10 +582,43 @@ def generate_heuristic_plan(
     if not date_cols and "datetime_columns" in schema_info:
         date_cols = [str(c) for c in schema_info["datetime_columns"]]
 
-    default_num = eligible_metrics[0] if eligible_metrics else (num_cols[0] if num_cols else None)
+    default_num = _pick_primary_measure(schema_info, eligible_metrics, num_cols)
     recent_cols = _extract_recent_context_columns(recent_messages, [c for c in cols if c not in id_cols])
     ctx_num = next((c for c in recent_cols if c in num_cols), None)
     ctx_cat = next((c for c in recent_cols if c in cat_cols), None)
+
+    # 0e. Boolean rate-by-group questions (e.g. 'Which category is returned most?', 'highest churn rate by region')
+    bool_rate_col = _find_boolean_rate_column(q_lower, schema_info)
+    if bool_rate_col and re.search(r"\b(most|highest|lowest|least|rate|percent|percentage|pct|by|which|top|bottom|worst|best)\b", q_lower):
+        group_col = find_matching_column([c for c in cat_cols if c != bool_rate_col], q_lower) or ctx_cat or (cat_cols[0] if cat_cols else None)
+        if group_col:
+            return StructuredQueryPlan(
+                operation=AnalyticalOperation.HIGHEST_LOWEST_GROUPS,
+                target_column=bool_rate_col,
+                group_by=[group_col],
+                aggregation=AggregationFunction.MEAN,
+                sort_order="asc" if re.search(r"\b(lowest|least)\b", q_lower) else "desc",
+                limit=10,
+                filters=_extract_value_filters(cleaned, schema_info),
+                confidence=0.95,
+            )
+
+    # 0f. Explicit 'average order value' / AOV -> mean of primary additive money measure (never quantity!)
+    if re.search(r"\b(average order value|avg order value|mean order value|aov)\b", q_lower) and default_num:
+        date_filters, date_err = _extract_date_filters(q_lower, date_cols)
+        if date_err:
+            return StructuredQueryPlan(
+                operation=AnalyticalOperation.UNSUPPORTED,
+                unsupported_reason=date_err,
+                confidence=0.95,
+            )
+        val_filters = _extract_value_filters(cleaned, schema_info)
+        return StructuredQueryPlan(
+            operation=AnalyticalOperation.MEAN,
+            target_column=default_num,
+            filters=date_filters + val_filters,
+            confidence=0.95,
+        )
 
     # 1. Recommendations / Overview / Business-health summary requests
     if re.search(
@@ -890,6 +1120,19 @@ def generate_heuristic_plan(
             target_column=target,
             filters=all_filters,
             confidence=0.88
+        )
+
+    # Plain filtered metric lookup (e.g. 'revenue for the north region' without explicit 'total'/'sum')
+    val_filters_direct = _extract_value_filters(cleaned, schema_info)
+    date_filters_direct, _ = _extract_date_filters(q_lower, date_cols)
+    if (val_filters_direct or date_filters_direct) and find_matching_column(num_cols, q_lower):
+        target_direct = find_matching_column(num_cols, q_lower) or default_num
+        is_avg_direct = bool(re.search(r"\b(average|mean|avg)\b", q_lower))
+        return StructuredQueryPlan(
+            operation=AnalyticalOperation.MEAN if is_avg_direct else AnalyticalOperation.SUM,
+            target_column=target_direct,
+            filters=date_filters_direct + val_filters_direct,
+            confidence=0.9,
         )
 
     # General row count fallback

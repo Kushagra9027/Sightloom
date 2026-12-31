@@ -250,16 +250,17 @@ def classify_user_intent(
     schema_cols = extract_schema_column_names(schema_info or {})
     has_column_match = has_schema_column_mention(q_lower, schema_cols)
 
-    # Explicit analytical verbs / operations
+    # Explicit analytical verbs / operations (including common typos & conversational follow-ups)
     analytical_keywords = [
         # Aggregations / Descriptive
-        r"\b(average|mean|sum|total|median|min|minimum|max|maximum|count|std|standard deviation|variance|performance|compare|comparison)\b",
+        r"\b(average|avg|mean|sum|total|median|min|minimum|max|maximum|count|std|standard deviation|variance|performance|compare|comparison)\b",
+        r"\b(revenu\w*|sales|amount|order\s+val\w*|order\s+vla\w*|aov|profit\w*|margin\w*|roi|rate|percentage|pct)\b",
         # Distributions & Outliers
         r"\b(outlier|outliers|anomal\w*|distribution|quantile|quantiles|percentile|percentiles|iqr|histogram)\b",
         # Relationships
         r"\b(correlat\w*|relationship|association|co-vari\w*)\b",
         # Rankings & Observations
-        r"\b(top|highest|peak|bottom|lowest|least|best|worst|leading|most)\b",
+        r"\b(top|highest|peak|bottom|lowest|least|best|worst|leading|most|returned|return|churn|converted)\b",
         r"\b(observations?|values?|records?|rows?|drivers?|cases?|instances?)\b",
         # Thresholds & Filters
         r"\b(greater than|less than|exceeds?|more than|above|below|threshold|between)\b",
@@ -270,11 +271,14 @@ def classify_user_intent(
         # Quality
         r"\b(missing|null|duplicate|duplicates|duplicated|distinct|unique count)\b",
         # Time Series
-        r"\b(trend|trends|monthly|daily|yearly|quarterly|period over period|over time)\b",
+        r"\b(trend|trends|monthly|daily|yearly|quarterly|month|quarter|year|week|period over period|over time)\b",
         # Summaries & Business Health
         r"\b(overview|summarize|summary|explore|recommend|recommendation|insights)\b",
         r"how\s+(?:is|are)\s+(?:my|the|our)?\s*(?:business|sales|revenue|company|store|performance|data)\s+doing",
         r"overall\s+(?:status|health|performance)",
+        # Affirmative & follow-up replies (resolved against conversation history in query_planner)
+        r"^(yeah|yes|yep|yup|sure|ok|okay|ok\s+do\s+it|do\s+it|go\s+ahead|please\s+do|proceed|run\s+it)[!?.]*$",
+        r"^(and\s+(?:for|in|about)|what\s+about|how\s+about)\b",
     ]
 
     has_analytic_keyword = any(re.search(kw, q_lower) for kw in analytical_keywords)

@@ -13,6 +13,31 @@ from app.schemas.chat import (
 )
 
 
+def _series_to_binary_flag(series: pd.Series) -> Optional[pd.Series]:
+    """Converts a boolean / Yes-No / True-False / 0-1 series to a 0.0/1.0 numeric series if binary."""
+    if pd.api.types.is_bool_dtype(series):
+        return series.astype(float)
+    non_null = series.dropna()
+    if len(non_null) == 0:
+        return None
+    if pd.api.types.is_numeric_dtype(non_null):
+        uniq = set(non_null.unique().tolist())
+        if uniq.issubset({0, 1, 0.0, 1.0}):
+            return pd.to_numeric(series, errors="coerce")
+        return None
+    norm = non_null.astype(str).str.strip().str.lower()
+    uniq_str = set(norm.unique().tolist())
+    true_vals = {"yes", "y", "true", "t", "1", "returned"}
+    false_vals = {"no", "n", "false", "f", "0", "kept", "not returned"}
+    if len(uniq_str) >= 1 and uniq_str.issubset(true_vals | false_vals):
+        full_norm = series.astype(str).str.strip().str.lower()
+        out = pd.Series(np.nan, index=series.index, dtype=float)
+        out[series.notna() & full_norm.isin(true_vals)] = 1.0
+        out[series.notna() & full_norm.isin(false_vals)] = 0.0
+        return out
+    return None
+
+
 def apply_safe_filters(df: pd.DataFrame, plan: StructuredQueryPlan) -> pd.DataFrame:
     """
     Applies declarative filter conditions using safe boolean masking.
@@ -383,39 +408,78 @@ def execute_query_plan(df: pd.DataFrame, plan: StructuredQueryPlan) -> Execution
                 agg_func_str = "count"
                 target_col = group_cols[0]
 
-        grouped = working_df.groupby(group_cols, as_index=False, dropna=False)
+        # Check whether target_col is a boolean / Yes-No flag (compute rate % instead of crashing/summing)
+        bool_flag = _series_to_binary_flag(working_df[target_col]) if (target_col and target_col in working_df.columns and not pd.api.types.is_numeric_dtype(working_df[target_col])) else None
+        is_rate_mode = bool(
+            bool_flag is not None
+            and agg_func_str in ("mean", "sum", "rate")
+        )
 
-        if agg_func_str == "count":
-            agg_df = grouped.size().rename(columns={"size": "count"})
-            metric_col_name = "count"
+        if is_rate_mode and bool_flag is not None:
+            rate_df = working_df.copy()
+            rate_df["_flag_val"] = bool_flag
+            grouped_r = rate_df.groupby(group_cols, as_index=False, dropna=False)
+            agg_df = grouped_r["_flag_val"].agg(yes_count="sum", total_rows="count", rate="mean")
+            agg_df["rate_pct"] = (agg_df["rate"] * 100.0).round(1)
+            metric_col_name = f"{target_col}_rate_pct"
+            agg_df = agg_df.rename(columns={"rate_pct": metric_col_name})
+            ascending = (plan.sort_order == "asc")
+            agg_df = agg_df.sort_values(by=metric_col_name, ascending=ascending)
+            top_slice = agg_df.head(limit)
+
+            for _, row in top_slice.iterrows():
+                dp = {g: str(row[g]) for g in group_cols}
+                dp[metric_col_name] = round(float(row[metric_col_name]), 1)
+                dp["value"] = dp[metric_col_name]
+                dp["matched_rows"] = int(row["yes_count"])
+                dp["total_rows"] = int(row["total_rows"])
+                data_points.append(dp)
+
+            metric_name = metric_col_name
+            if data_points:
+                top = data_points[0]
+                summary_metric = top[metric_col_name]
+                top_group_str = " / ".join([f"{g}={top[g]}" for g in group_cols])
+                order_label = "lowest" if ascending else "highest"
+                formatted_insights.append(
+                    f"{top_group_str} has the {order_label} '{target_col}' rate at {top[metric_col_name]:.1f}% "
+                    f"({top['matched_rows']:,} of {top['total_rows']:,} rows)."
+                )
         else:
-            valid_agg = agg_func_str if agg_func_str in ("sum", "mean", "median", "min", "max", "std") else "sum"
-            agg_df = grouped[target_col].agg(valid_agg)
-            metric_col_name = f"{valid_agg}_{target_col}"
-            agg_df = agg_df.rename(columns={target_col: metric_col_name})
+            grouped = working_df.groupby(group_cols, as_index=False, dropna=False)
 
-        # Sort
-        ascending = (plan.sort_order == "asc")
-        agg_df = agg_df.sort_values(by=metric_col_name, ascending=ascending)
-        top_slice = agg_df.head(limit)
+            if agg_func_str == "count":
+                agg_df = grouped.size().rename(columns={"size": "count"})
+                metric_col_name = "count"
+            else:
+                valid_agg = agg_func_str if agg_func_str in ("sum", "mean", "median", "min", "max", "std") else "sum"
+                agg_df = grouped[target_col].agg(valid_agg)
+                metric_col_name = f"{valid_agg}_{target_col}"
+                agg_df = agg_df.rename(columns={target_col: metric_col_name})
 
-        for _, row in top_slice.iterrows():
-            dp: Dict[str, Any] = {}
-            for g in group_cols:
-                dp[g] = str(row[g])
-            val = row[metric_col_name]
-            dp[metric_col_name] = round(float(val), 2) if isinstance(val, (int, float)) and not math.isnan(val) else val
-            dp["value"] = dp[metric_col_name]
-            data_points.append(dp)
+            # Sort
+            ascending = (plan.sort_order == "asc")
+            agg_df = agg_df.sort_values(by=metric_col_name, ascending=ascending)
+            top_slice = agg_df.head(limit)
 
-        metric_name = metric_col_name
-        if data_points:
-            top = data_points[0]
-            top_group_str = " / ".join([f"{g}={top[g]}" for g in group_cols])
-            order_label = "lowest" if ascending else "highest"
-            formatted_insights.append(
-                f"The {order_label} group is {top_group_str} with {top[metric_col_name]:,}."
-            )
+            for _, row in top_slice.iterrows():
+                dp = {}
+                for g in group_cols:
+                    dp[g] = str(row[g])
+                val = row[metric_col_name]
+                dp[metric_col_name] = round(float(val), 2) if isinstance(val, (int, float)) and not math.isnan(val) else val
+                dp["value"] = dp[metric_col_name]
+                data_points.append(dp)
+
+            metric_name = metric_col_name
+            if data_points:
+                top = data_points[0]
+                summary_metric = top[metric_col_name]
+                top_group_str = " / ".join([f"{g}={top[g]}" for g in group_cols])
+                order_label = "lowest" if ascending else "highest"
+                formatted_insights.append(
+                    f"The {order_label} group is {top_group_str} with {top[metric_col_name]:,}."
+                )
 
     # 6. Correlation Analysis (Universal Schema-Agnostic Engine)
     elif op == AnalyticalOperation.CORRELATION:
@@ -674,13 +738,17 @@ def execute_query_plan(df: pd.DataFrame, plan: StructuredQueryPlan) -> Execution
             and limit < len(resampled)
         )
 
-        if is_ranked_period:
-            resampled = resampled.sort_values(ascending=(plan.sort_order == "asc")).head(limit)
-        else:
-            resampled = resampled.tail(limit)
+        # Keep ALL chronological periods in data_points so ranked-period charts never collapse to 1 dot!
+        winner_ts = None
+        if is_ranked_period and len(resampled) > 0:
+            winner_ts = resampled.idxmin() if plan.sort_order == "asc" else resampled.idxmax()
+        series_for_chart = resampled.sort_index()
+        if not is_ranked_period and limit is not None and limit > 1:
+            series_for_chart = series_for_chart.tail(limit)
 
         data_points = []
-        for dt_idx, val in resampled.items():
+        winner_dp = None
+        for dt_idx, val in series_for_chart.items():
             formatted_date = dt_idx.strftime("%Y-%m-%d")
             period_label = (
                 dt_idx.strftime("%B %Y") if gran_name == "month"
@@ -691,20 +759,24 @@ def execute_query_plan(df: pd.DataFrame, plan: StructuredQueryPlan) -> Execution
             num_val = round(float(val), 2)
             if float(num_val).is_integer():
                 num_val = int(num_val)
-            data_points.append({
+            point = {
                 "period": formatted_date,
                 "label": period_label,
-                "value": num_val
-            })
+                "value": num_val,
+            }
+            if winner_ts is not None and dt_idx == winner_ts:
+                point["highlighted"] = True
+                winner_dp = point
+            data_points.append(point)
 
-        metric_name = f"time_series_{target_col or 'records'}"
-        if is_ranked_period and data_points:
-            winner = data_points[0]
-            summary_metric = winner["value"]
+        metric_name = f"{target_col or 'records'}_{gran_name}ly_{agg_func_str}"
+        if is_ranked_period and winner_dp:
+            summary_metric = winner_dp["value"]
             direction_word = "lowest" if plan.sort_order == "asc" else "highest"
-            val_fmt = f"{winner['value']:,}" if isinstance(winner["value"], int) else f"{winner['value']:,.2f}"
+            val_fmt = f"{winner_dp['value']:,}" if isinstance(winner_dp["value"], int) else f"{winner_dp['value']:,.2f}"
             formatted_insights.append(
-                f"{winner['label']} had the {direction_word} {agg_func_str} of '{target_col or 'records'}' at {val_fmt}."
+                f"{winner_dp['label']} had the {direction_word} {agg_func_str} of '{target_col or 'records'}' at {val_fmt} "
+                f"(across {len(data_points)} {gran_name}s)."
             )
         elif len(data_points) >= 2:
             first_val = data_points[0]["value"]

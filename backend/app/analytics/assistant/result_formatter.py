@@ -46,8 +46,10 @@ CRITICAL OPERATIONAL & CAPABILITY RULES:
      * NO direct live database streaming connections (uploaded files only).
    - If asked for an unsupported capability, politely clarify that it is currently not supported and suggest relevant descriptive alternatives.
 3. DATASET CONTEXT INTEGRITY:
+   - The user already has an active dataset loaded in Sightloom. NEVER ask them to upload a dataset or CSV file.
    - Mention dataset columns, metrics, or properties ONLY when directly relevant to the user's question or when the user explicitly asks about their dataset columns.
-   - NEVER invent column names or reuse column names from previous unrelated conversations.
+   - NEVER invent column names or currency symbols (`$`, `₹`, `€`, `£`).
+   - NEVER expose internal enum names such as `TIME_AGGREGATION` or `GROUP_BY_AGGREGATION`.
 4. FORMATTING & TONE:
    - Keep responses polished, executive-ready, concise, and formatted in clean markdown.
 """
@@ -56,19 +58,81 @@ CRITICAL OPERATIONAL & CAPABILITY RULES:
 _CHAT_NUM_RE = re.compile(r"(?<![A-Za-z_])(-?\d+(?:,\d{3})*(?:\.\d+)?)\s*(%|k\b|K\b|M\b|B\b)?")
 
 
+_OP_LABELS: Dict[str, str] = {
+    "count": "row count",
+    "sum": "total",
+    "mean": "average",
+    "median": "median",
+    "min": "minimum",
+    "max": "maximum",
+    "std": "standard deviation",
+    "var": "variance",
+    "missing_count": "missing value count",
+    "missing_percentage": "missing value percentage",
+    "duplicate_count": "duplicate row count",
+    "unique_count": "distinct count",
+    "distinct_summary": "distinct value summary",
+    "value_counts": "value counts",
+    "top_n_categories": "top categories",
+    "category_proportions": "category share",
+    "group_by_aggregation": "group breakdown",
+    "correlation": "correlation analysis",
+    "quantiles": "quantile summary",
+    "distribution_summary": "distribution summary",
+    "outlier_summary": "outlier check",
+    "time_aggregation": "trend over time",
+    "trend_summary": "trend summary",
+    "period_over_period": "period comparison",
+    "compare_groups": "group comparison",
+    "compare_categories": "category comparison",
+    "compare_metrics": "metric comparison",
+    "highest_lowest_groups": "group ranking",
+    "top_n_observations": "top records",
+    "bottom_n_observations": "bottom records",
+    "threshold_count": "threshold count",
+    "filter_observations": "filtered records",
+}
+
+_CURRENCY_SYM_RE = re.compile(r"[$₹€£¥]")
+_CONTRADICTION_RE = re.compile(
+    r"\b("
+    r"isn['’]?t available|is not available|not available|no figure for|no data for|"
+    r"unable to find|cannot determine|upload (?:a |the |your )?(?:dataset|file|csv)|"
+    r"please upload|need you to upload"
+    r")\b",
+    re.IGNORECASE,
+)
+
+
+def _format_filter_summary(plan: StructuredQueryPlan) -> List[str]:
+    parts: List[str] = []
+    for f in (getattr(plan, "filters", None) or []):
+        op = f.operator.value if hasattr(f.operator, "value") else str(f.operator)
+        parts.append(f"{f.column} {op} {f.value}")
+    return parts
+
+
 def build_evidence_payload(
     question: str, plan: StructuredQueryPlan, result: ExecutionResult
 ) -> Dict[str, Any]:
-    """Builds a compact, sanitized evidence payload for the explanation pass (no unredacted PII/injections)."""
+    """Builds a compact, sanitized evidence payload including filters, grouping, and sort scope."""
     safe_points = [
         sanitize_evidence_dict(dp) if isinstance(dp, dict) else sanitize_untrusted_text(str(dp), 80)
-        for dp in (result.data_points or [])[:15]
+        for dp in (result.data_points or [])[:24]
     ]
     safe_insights = [sanitize_untrusted_text(str(ins), 200) for ins in (result.formatted_insights or [])[:10]]
+    filter_list = _format_filter_summary(plan)
+    op_label = _OP_LABELS.get(str(result.operation).lower(), str(result.operation).replace("_", " ").lower())
     return {
         "user_question": sanitize_untrusted_text(question, max_length=300),
-        "analytical_operation": result.operation,
+        "analysis_type": op_label,
         "columns_analyzed": [sanitize_untrusted_text(str(c), 64) for c in (result.columns_used or [])],
+        "applied_filters": [sanitize_untrusted_text(str(f), 80) for f in filter_list],
+        "group_by": [sanitize_untrusted_text(str(g), 64) for g in (getattr(plan, "group_by", None) or [])],
+        "aggregation": plan.aggregation.value if getattr(plan, "aggregation", None) else None,
+        "time_granularity": plan.time_granularity.value if getattr(plan, "time_granularity", None) else None,
+        "sort_order": getattr(plan, "sort_order", None),
+        "limit": getattr(plan, "limit", None),
         "summary_metric": result.summary_metric,
         "metric_name": sanitize_untrusted_text(str(result.metric_name or ""), 80) if result.metric_name else None,
         "data_points": safe_points,
@@ -122,13 +186,36 @@ def _collect_chat_allowed_numbers(result: ExecutionResult) -> tuple[Set[int], Se
     return counts, continuous
 
 
-def verify_chat_explanation_grounding(text: str, result: ExecutionResult) -> bool:
+def verify_chat_explanation_grounding(
+    text: str,
+    result: ExecutionResult,
+    plan: Optional[StructuredQueryPlan] = None,
+    question: str = "",
+) -> bool:
     """
     Validates that every quantitative number in an LLM chat explanation traces directly
-    back to `ExecutionResult` metrics, data points, or verified insight totals.
+    back to `ExecutionResult` metrics, data points, or verified insight totals, rejects
+    contradictory claims (e.g. claiming a filtered value is unavailable when computed rows exist),
+    and rejects invented currency symbols absent from the data/question.
     """
     if not text or not text.strip():
         return False
+
+    # Reject text that contradicts a non-empty computed result or asks to upload a file
+    if not result.is_empty and int(result.row_count_analyzed or 0) > 0:
+        if _CONTRADICTION_RE.search(text):
+            return False
+
+    # Reject invented currency symbols not present in source metadata/question/insights
+    source_blob = " ".join([
+        str(question or ""),
+        str(result.metric_name or ""),
+        " ".join(str(i) for i in (result.formatted_insights or [])),
+    ])
+    for sym in _CURRENCY_SYM_RE.findall(text):
+        if sym not in source_blob:
+            return False
+
     counts, continuous = _collect_chat_allowed_numbers(result)
     for raw, suffix in _CHAT_NUM_RE.findall(text):
         try:
@@ -194,6 +281,10 @@ def generate_deterministic_explanation(
         lines.append("\n**Details:**")
         for extra in result.formatted_insights[1:]:
             lines.append(f"- {extra}")
+
+    filter_parts = _format_filter_summary(plan)
+    if filter_parts:
+        lines.append(f"\n**Filters applied:** {', '.join(filter_parts)}")
 
     lines.append(f"\n*Analysis based on {result.row_count_analyzed:,} records.*")
     return "\n".join(lines)
@@ -314,9 +405,9 @@ def explain_execution_result(
 
         if response.status == "success" and response.text_content:
             candidate = response.text_content.strip()
-            if verify_chat_explanation_grounding(candidate, result):
+            if verify_chat_explanation_grounding(candidate, result, plan=plan, question=question):
                 return candidate
-            logger.warning("Rejected LLM chat explanation containing ungrounded numbers; using verified deterministic output.")
+            logger.warning("Rejected LLM chat explanation failing grounding/filter/currency check; using verified deterministic output.")
 
     except Exception as exc:
         logger.error(f"AI explanation generation failed: {sanitize_provider_message(str(exc))}")
