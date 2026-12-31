@@ -40,6 +40,7 @@ services:
         condition: service_healthy
     environment:
       ENVIRONMENT: ${ENVIRONMENT:-production}
+      ENFORCE_PLAN_LIMITS: ${ENFORCE_PLAN_LIMITS:-true}
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-sightloom}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}@postgres:5432/${POSTGRES_DB:-sightloom_db}
       SECRET_KEY: ${SECRET_KEY:?SECRET_KEY must be set in .env (min 32 chars)}
     networks:
@@ -61,6 +62,7 @@ services:
         condition: service_completed_successfully
     environment:
       ENVIRONMENT: ${ENVIRONMENT:-production}
+      ENFORCE_PLAN_LIMITS: ${ENFORCE_PLAN_LIMITS:-true}
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-sightloom}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}@postgres:5432/${POSTGRES_DB:-sightloom_db}
       SECRET_KEY: ${SECRET_KEY:?SECRET_KEY must be set in .env (min 32 chars)}
       ARTIFACT_SIGNING_KEY: ${ARTIFACT_SIGNING_KEY:-}
@@ -110,6 +112,7 @@ services:
         condition: service_completed_successfully
     environment:
       ENVIRONMENT: ${ENVIRONMENT:-production}
+      ENFORCE_PLAN_LIMITS: ${ENFORCE_PLAN_LIMITS:-true}
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-sightloom}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}@postgres:5432/${POSTGRES_DB:-sightloom_db}
       SECRET_KEY: ${SECRET_KEY:?SECRET_KEY must be set in .env (min 32 chars)}
       ARTIFACT_SIGNING_KEY: ${ARTIFACT_SIGNING_KEY:-}
