@@ -1043,38 +1043,52 @@ export default function PredictiveWorkspace({
                                     </div>
                                 )}
 
-                                {/* Feature Importance (top drivers) */}
-                                {featureImportances.length > 0 && (
-                                    <div className="rounded-xl border border-neutral-200/70 dark:border-white/[0.08] bg-neutral-50/60 dark:bg-black/25 p-4 space-y-2.5">
-                                        <div className="text-[11px] font-semibold uppercase tracking-[0.1em] text-neutral-500 dark:text-neutral-400">
-                                            Top Feature Drivers
-                                        </div>
-                                        <div className="space-y-2">
-                                            {featureImportances.map((fi) => {
-                                                const val = Math.abs(Number(fi.importance_score || 0));
-                                                const widthPct = Math.max(4, Math.min(100, (val / maxImp) * 100));
-                                                return (
-                                                    <div key={fi.feature_name} className="space-y-1">
-                                                        <div className="flex items-center justify-between text-[11px]">
-                                                            <span className="font-medium text-neutral-800 dark:text-neutral-200 truncate">
-                                                                {fi.feature_name}
-                                                            </span>
-                                                            <span className="font-mono tabular-nums text-neutral-500 dark:text-neutral-400">
-                                                                {val.toFixed(4)}
-                                                            </span>
+                                {/* Feature Importance (top drivers, normalised to 100%) */}
+                                {featureImportances.length > 0 && (() => {
+                                    const rawTotal = featureImportances.reduce(
+                                        (acc, item) => acc + Math.abs(Number(item.importance_score || 0)),
+                                        0
+                                    ) || 1;
+                                    const rawMethod = String(featureImportances[0]?.method || "importance").replace(/_/g, " ");
+                                    const methodLabel = rawMethod.charAt(0).toUpperCase() + rawMethod.slice(1);
+                                    return (
+                                        <div className="rounded-xl border border-neutral-200/70 dark:border-white/[0.08] bg-neutral-50/60 dark:bg-black/25 p-4 space-y-2.5">
+                                            <div className="flex items-center justify-between gap-2">
+                                                <div className="text-[11px] font-semibold uppercase tracking-[0.1em] text-neutral-500 dark:text-neutral-400">
+                                                    Top Feature Drivers
+                                                </div>
+                                                <span className="text-[10px] font-mono text-neutral-400 dark:text-neutral-500">
+                                                    Share of 100% &middot; {methodLabel}
+                                                </span>
+                                            </div>
+                                            <div className="space-y-2">
+                                                {featureImportances.map((fi) => {
+                                                    const rawVal = Math.abs(Number(fi.importance_score || 0));
+                                                    const pctVal = rawTotal > 95 && rawTotal < 105 ? rawVal : (rawVal / rawTotal) * 100;
+                                                    const widthPct = Math.max(4, Math.min(100, (rawVal / maxImp) * 100));
+                                                    return (
+                                                        <div key={fi.feature_name} className="space-y-1">
+                                                            <div className="flex items-center justify-between text-[11px]">
+                                                                <span className="font-medium text-neutral-800 dark:text-neutral-200 truncate">
+                                                                    {fi.feature_name}
+                                                                </span>
+                                                                <span className="font-mono tabular-nums text-neutral-500 dark:text-neutral-400">
+                                                                    {pctVal.toFixed(1)}%
+                                                                </span>
+                                                            </div>
+                                                            <div className="h-1.5 w-full rounded-full bg-neutral-200/70 dark:bg-white/[0.08] overflow-hidden">
+                                                                <div
+                                                                    className="h-full rounded-full bg-sky-500/80 dark:bg-[#38BDF8]"
+                                                                    style={{ width: `${widthPct}%` }}
+                                                                />
+                                                            </div>
                                                         </div>
-                                                        <div className="h-1.5 w-full rounded-full bg-neutral-200/70 dark:bg-white/[0.08] overflow-hidden">
-                                                            <div
-                                                                className="h-full rounded-full bg-sky-500/80 dark:bg-[#38BDF8]"
-                                                                style={{ width: `${widthPct}%` }}
-                                                            />
-                                                        </div>
-                                                    </div>
-                                                );
-                                            })}
+                                                    );
+                                                })}
+                                            </div>
                                         </div>
-                                    </div>
-                                )}
+                                    );
+                                })()}
 
                                 {/* Sample Prediction + Interval Range Visual */}
                                 <div className="pt-4 border-t border-neutral-200/70 dark:border-white/[0.08]">

@@ -141,6 +141,42 @@ def rank_and_select_model(
     return selected_model, baseline, True, rationale
 
 
+def _normalize_feature_importances(items: List[FeatureImportanceItem]) -> List[FeatureImportanceItem]:
+    """Normalises feature importance scores to percentages summing to 100.0 (sorted descending)."""
+    if not items:
+        return []
+    mags = [abs(float(i.importance_score or 0.0)) for i in items]
+    total = sum(mags)
+    if total <= 0.0:
+        equal = round(100.0 / len(items), 2)
+        return [
+            FeatureImportanceItem(
+                feature_name=item.feature_name,
+                importance_score=equal,
+                method=item.method,
+            )
+            for item in items
+        ]
+    normalized = [
+        FeatureImportanceItem(
+            feature_name=item.feature_name,
+            importance_score=round((mag / total) * 100.0, 2),
+            method=item.method,
+        )
+        for item, mag in zip(items, mags)
+    ]
+    normalized.sort(key=lambda x: x.importance_score, reverse=True)
+    # Fix any rounding drift on the top driver so the sum is exactly 100.0
+    drift = round(100.0 - sum(x.importance_score for x in normalized), 2)
+    if normalized and abs(drift) <= 0.5:
+        normalized[0] = FeatureImportanceItem(
+            feature_name=normalized[0].feature_name,
+            importance_score=round(max(0.0, normalized[0].importance_score + drift), 2),
+            method=normalized[0].method,
+        )
+    return normalized
+
+
 def train_and_select_best_model(
     df: pd.DataFrame,
     objective: PredictionObjective,
@@ -274,12 +310,15 @@ def train_and_select_best_model(
     else:
         raise ValueError(f"Unsupported prediction objective: {objective}")
 
-    # 4. Rank and select winning model
+    # 4. Rank and select winning model strictly by primary displayed metric (tie-break within 0.01%)
     selected_model, baseline_model, is_better, rationale = rank_and_select_model(
         candidates=candidates,
         objective=objective,
-        parsimony_tolerance_pct=2.0
+        parsimony_tolerance_pct=0.01
     )
+
+    # 5. Normalise feature importances to percentages summing to 100.0
+    feature_importances = _normalize_feature_importances(feature_importances)
 
     elapsed_total = round(time.perf_counter() - start_time, 4)
 
