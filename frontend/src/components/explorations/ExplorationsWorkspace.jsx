@@ -703,7 +703,14 @@ export default function ExplorationsWorkspace({
                     headerHidden ? "pointer-events-none" : ""
                 }`}
             >
-                <div className="relative rounded-[20px] border border-neutral-200/60 dark:border-white/[0.08] bg-white/82 dark:bg-[rgba(8,10,16,0.78)] backdrop-blur-[28px] backdrop-saturate-[190%] shadow-[0_10px_32px_rgba(15,23,42,0.08),inset_0_1px_0_rgba(255,255,255,0.55)] dark:shadow-[0_18px_48px_rgba(0,0,0,0.52),inset_0_1px_0_rgba(255,255,255,0.10)] px-3 py-1.5 transition-all">
+                <div
+                    style={{
+                        backgroundColor: "color-mix(in srgb, var(--surface) 92%, transparent)",
+                        backdropFilter: "blur(24px) saturate(180%)",
+                        WebkitBackdropFilter: "blur(24px) saturate(180%)",
+                    }}
+                    className="relative rounded-[20px] border border-neutral-200/60 dark:border-white/[0.09] shadow-[0_12px_36px_rgba(15,23,42,0.10),inset_0_1px_0_rgba(255,255,255,0.55)] dark:shadow-[0_18px_48px_rgba(0,0,0,0.62),inset_0_1px_0_rgba(255,255,255,0.10)] px-3 py-1.5 transition-all"
+                >
                     {/* Clipped decorative ultra-soft refraction glow (no harsh white edge) */}
                     <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden rounded-[20px]">
                         <div className="absolute inset-x-8 top-0 h-px bg-gradient-to-r from-transparent via-white/15 to-transparent" />
@@ -1008,10 +1015,10 @@ export default function ExplorationsWorkspace({
                     )}
                 </div>
 
-                {/* Mobile (<700px): Horizontally scrolling glass section bar */}
+                {/* Tablet & Mobile (<1024px): Horizontally scrolling glass section bar */}
                 <nav
                     aria-label="Exploration sections"
-                    className="flex min-[700px]:hidden items-center gap-1 overflow-x-auto overflow-y-hidden [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden rounded-2xl border border-white/75 dark:border-white/[0.09] bg-white/62 dark:bg-[rgba(22,28,40,0.62)] backdrop-blur-[20px] backdrop-saturate-[180%] shadow-[0_6px_20px_rgba(15,23,42,0.05),inset_0_1px_0_rgba(255,255,255,0.88)] p-1 text-xs"
+                    className="flex min-[1024px]:hidden items-center gap-1 overflow-x-auto overflow-y-hidden [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden rounded-2xl border border-white/75 dark:border-white/[0.09] bg-white/78 dark:bg-[rgba(14,18,28,0.82)] backdrop-blur-[20px] backdrop-saturate-[180%] shadow-[0_6px_20px_rgba(15,23,42,0.05),inset_0_1px_0_rgba(255,255,255,0.88)] p-1 text-xs"
                 >
                     {[
                         { id: "overview", label: "Overview", Icon: LayoutGrid },
@@ -1200,7 +1207,7 @@ export default function ExplorationsWorkspace({
             )}
                 </div>
 
-                {/* Desktop (>=700px): Premium Animated Floating Glass Dock */}
+                {/* Desktop (>=1024px): Premium Animated Floating Glass Dock */}
                 <nav
                     aria-label="Exploration sections"
                     style={{
@@ -1208,7 +1215,7 @@ export default function ExplorationsWorkspace({
                         transition: "transform 380ms cubic-bezier(0.32, 0.72, 0, 1)",
                         willChange: "transform",
                     }}
-                    className="hidden min-[700px]:flex sticky top-[64px] self-start shrink-0 z-30 flex-col p-2 w-[164px] rounded-[22px] border border-white/55 dark:border-white/[0.055] bg-white/48 dark:bg-[rgba(8,10,16,0.34)] backdrop-blur-[32px] backdrop-saturate-[200%] shadow-[0_12px_36px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.55)] dark:shadow-[0_22px_56px_rgba(0,0,0,0.52),inset_0_1px_0_rgba(255,255,255,0.08)]"
+                    className="hidden min-[1024px]:flex sticky top-[64px] self-start shrink-0 z-30 flex-col p-2 w-[164px] rounded-[22px] border border-white/55 dark:border-white/[0.07] bg-white/72 dark:bg-[rgba(10,13,20,0.72)] backdrop-blur-[24px] backdrop-saturate-[180%] shadow-[0_12px_36px_rgba(15,23,42,0.06),inset_0_1px_0_rgba(255,255,255,0.55)] dark:shadow-[0_22px_56px_rgba(0,0,0,0.52),inset_0_1px_0_rgba(255,255,255,0.08)]"
                 >
                     <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden rounded-[22px]">
                         <div className="absolute inset-x-6 top-0 h-px bg-gradient-to-r from-transparent via-white/15 to-transparent" />
