@@ -604,14 +604,23 @@ def choose_defaults(profile: Dict[str, Any]) -> Dict[str, Any]:
         c for c in columns
         if c.get("role") == "measure" and not c.get("is_constant")
     ]
-    # Score measures: prefer low missingness, meaningful variance, non-id/non-weight
+    # Score measures: strongly prefer additive money measures (revenue/sales/amount/total)
+    # over unit prices, percentages, ratings, durations, or random noise columns.
+    _money_re = re.compile(r"(?:^|_)(revenue|sales|amount|total|gmv|income|spend|subtotal|item_total|gross|net_sales|turnover)(?:$|_)", re.I)
+    _qty_re = re.compile(r"(?:^|_)(quantity|qty|units|volume)(?:$|_)", re.I)
+    _non_primary_re = re.compile(r"(?:^|_)(price|unit_price|rate|pct|percent|discount|margin|ratio|rating|score|stars|days|duration|lucky|random|noise|rank|index|zip|postal|code)(?:$|_)", re.I)
+
     def _measure_score(c: Dict[str, Any]) -> float:
+        name = str(c.get("column") or "")
         miss = float(c.get("missing_percentage") or 0.0)
         stats = c.get("statistics") or {}
         std = float(stats.get("std") or 0.0)
         spread_bonus = 15.0 if std > 0 else 0.0
-        currency_bonus = 10.0 if c.get("type") in ("currency", "percent") else 0.0
-        return (100.0 - miss) + spread_bonus + currency_bonus
+        currency_bonus = 20.0 if c.get("type") == "currency" else 0.0
+        money_bonus = 40.0 if _money_re.search(name) else 0.0
+        qty_bonus = 12.0 if _qty_re.search(name) and not _non_primary_re.search(name) else 0.0
+        non_primary_penalty = -35.0 if _non_primary_re.search(name) else 0.0
+        return (100.0 - miss) + spread_bonus + currency_bonus + money_bonus + qty_bonus + non_primary_penalty
 
     measures_sorted = sorted(measures, key=_measure_score, reverse=True)
     if measures_sorted:

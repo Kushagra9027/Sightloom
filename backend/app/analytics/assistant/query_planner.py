@@ -1418,6 +1418,11 @@ def plan_user_query(
     """
     cleaned_question = disarm_prompt_injections(question)
 
+    # 0a. Resolve short follow-ups/affirmatives BEFORE intent classification so AI=ON matches AI=OFF
+    followup_resolved = _resolve_followup_question(cleaned_question, recent_messages, schema_info)
+    if followup_resolved:
+        cleaned_question = disarm_prompt_injections(followup_resolved)
+
     # 0. Intent Classification Priority Stage (<0.1ms)
     intent, immediate_response = classify_user_intent(cleaned_question, schema_info)
     if intent != UserIntent.ANALYTICAL_QUERY:

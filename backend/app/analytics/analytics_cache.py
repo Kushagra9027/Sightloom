@@ -20,9 +20,11 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import threading
 import time
 from typing import Any, Dict, Optional, Tuple
 
+_CACHE_LOCK = threading.RLock()
 _ANALYTICS_CACHE: OrderedDict = OrderedDict()
 _CACHE_MAX_ENTRIES = 128
 _DISK_CACHE_DIR = Path(__file__).resolve().parents[2] / "storage" / "analytics_cache"
@@ -67,25 +69,26 @@ def get_cached_analytics(
     start_time = time.perf_counter()
     key = generate_cache_key(workspace_id, dataset_id, file_path, analysis_type)
 
-    if key in _ANALYTICS_CACHE:
-        val = _ANALYTICS_CACHE[key]
-        _ANALYTICS_CACHE.move_to_end(key)
-        latency_ms = round((time.perf_counter() - start_time) * 1000, 3)
-        return val, latency_ms
-
-    # Fallback to disk-backed multi-tenant cache so heavy profiles survive restarts
-    try:
-        dp = _disk_path_for_key(key)
-        if dp.is_file():
-            with open(dp, "r", encoding="utf-8") as f:
-                val = json.load(f)
-            if len(_ANALYTICS_CACHE) >= _CACHE_MAX_ENTRIES:
-                _ANALYTICS_CACHE.popitem(last=False)
-            _ANALYTICS_CACHE[key] = val
+    with _CACHE_LOCK:
+        if key in _ANALYTICS_CACHE:
+            val = _ANALYTICS_CACHE[key]
+            _ANALYTICS_CACHE.move_to_end(key)
             latency_ms = round((time.perf_counter() - start_time) * 1000, 3)
             return val, latency_ms
-    except Exception:
-        pass
+
+        # Fallback to disk-backed multi-tenant cache so heavy profiles survive restarts
+        try:
+            dp = _disk_path_for_key(key)
+            if dp.is_file():
+                with open(dp, "r", encoding="utf-8") as f:
+                    val = json.load(f)
+                if len(_ANALYTICS_CACHE) >= _CACHE_MAX_ENTRIES:
+                    _ANALYTICS_CACHE.popitem(last=False)
+                _ANALYTICS_CACHE[key] = val
+                latency_ms = round((time.perf_counter() - start_time) * 1000, 3)
+                return val, latency_ms
+        except Exception:
+            pass
 
     return None, 0.0
 
@@ -100,21 +103,22 @@ def set_cached_analytics(
     """Stores analytics result in the multi-tenant LRU cache."""
     key = generate_cache_key(workspace_id, dataset_id, file_path, analysis_type)
 
-    if len(_ANALYTICS_CACHE) >= _CACHE_MAX_ENTRIES:
-        _ANALYTICS_CACHE.popitem(last=False)
+    with _CACHE_LOCK:
+        if len(_ANALYTICS_CACHE) >= _CACHE_MAX_ENTRIES:
+            _ANALYTICS_CACHE.popitem(last=False)
 
-    _ANALYTICS_CACHE[key] = data
+        _ANALYTICS_CACHE[key] = data
 
-    # Persist asynchronously-safe atomic JSON write
-    try:
-        _DISK_CACHE_DIR.mkdir(parents=True, exist_ok=True)
-        dp = _disk_path_for_key(key)
-        tmp = dp.with_suffix(".tmp")
-        with open(tmp, "w", encoding="utf-8") as f:
-            json.dump(data, f, default=str)
-        os.replace(tmp, dp)
-    except Exception:
-        pass
+        # Persist asynchronously-safe atomic JSON write
+        try:
+            _DISK_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+            dp = _disk_path_for_key(key)
+            tmp = dp.with_suffix(f".{threading.get_ident()}.tmp")
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(data, f, default=str)
+            os.replace(tmp, dp)
+        except Exception:
+            pass
 
 
 def invalidate_dataset_cache(dataset_id: Optional[int] = None) -> None:
@@ -122,25 +126,26 @@ def invalidate_dataset_cache(dataset_id: Optional[int] = None) -> None:
     Evicts all cached analytics (memory + disk) for a specific dataset or all datasets.
     Also calls exploration query cache invalidator.
     """
-    if dataset_id is None:
-        _ANALYTICS_CACHE.clear()
-        try:
-            if _DISK_CACHE_DIR.is_dir():
-                for fp in _DISK_CACHE_DIR.glob("*.json"):
-                    fp.unlink(missing_ok=True)
-        except Exception:
-            pass
-    else:
-        prefix = f":ds_{dataset_id}:"
-        keys_to_evict = [k for k in _ANALYTICS_CACHE if prefix in k]
-        for k in keys_to_evict:
-            _ANALYTICS_CACHE.pop(k, None)
-        try:
-            if _DISK_CACHE_DIR.is_dir():
-                for fp in _DISK_CACHE_DIR.glob(f"*_ds_{dataset_id}_*.json"):
-                    fp.unlink(missing_ok=True)
-        except Exception:
-            pass
+    with _CACHE_LOCK:
+        if dataset_id is None:
+            _ANALYTICS_CACHE.clear()
+            try:
+                if _DISK_CACHE_DIR.is_dir():
+                    for fp in _DISK_CACHE_DIR.glob("*.json"):
+                        fp.unlink(missing_ok=True)
+            except Exception:
+                pass
+        else:
+            prefix = f":ds_{dataset_id}:"
+            keys_to_evict = [k for k in _ANALYTICS_CACHE if prefix in k]
+            for k in keys_to_evict:
+                _ANALYTICS_CACHE.pop(k, None)
+            try:
+                if _DISK_CACHE_DIR.is_dir():
+                    for fp in _DISK_CACHE_DIR.glob(f"*_ds_{dataset_id}_*.json"):
+                        fp.unlink(missing_ok=True)
+            except Exception:
+                pass
 
     try:
         from app.analytics.exploration_engine import invalidate_dataset_exploration_cache

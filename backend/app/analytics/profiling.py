@@ -310,20 +310,17 @@ def classify_column_semantics(series: pd.Series) -> Dict[str, Any]:
             "reasons": ["Native boolean data type."]
         }
 
-    if unique_count <= 2:
+    # Recognise both uniform and mixed boolean representations (Y/N, Yes/No, true/false, 1/0)
+    if unique_count <= 10:
         str_sample = set(non_null.astype(str).str.lower().str.strip().unique())
-        if str_sample.issubset({"true", "false"}):
-            return {
-                "semantic_type": "boolean",
-                "confidence": 0.95,
-                "reasons": ["Column values consist strictly of boolean string representations (true/false)."]
-            }
-        if str_sample.issubset({"yes", "no"}) or str_sample.issubset({"y", "n"}):
-            return {
-                "semantic_type": "boolean",
-                "confidence": 0.90,
-                "reasons": ["Column values consist strictly of affirmative/negative binary responses (yes/no)."]
-            }
+        bool_tokens = {"true", "false", "t", "f", "yes", "no", "y", "n", "1", "0"}
+        if str_sample and str_sample.issubset(bool_tokens):
+            if unique_count <= 2 or (str_sample & {"true", "false", "yes", "no", "y", "n"}):
+                return {
+                    "semantic_type": "boolean",
+                    "confidence": 0.98,
+                    "reasons": ["All values belong to standard boolean tokens (Yes/No, Y/N, True/False, 1/0)."]
+                }
         if str_sample.issubset({"0", "1", "0.0", "1.0"}):
             # Check if name is flag/is_/has_
             is_flag_name = bool(re.search(r"\b(is|has|flag|active|enabled|selected)\b", col_name_lower))

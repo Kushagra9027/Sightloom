@@ -1,30 +1,35 @@
-"""Phase 5 Data loading tests: messy CSV, Indian grouping, accounting negatives, leading zeros, wide & empty files."""
+"""Phase 5 Data loading tests against the real sightloom_messy.csv (M1-M6) and supplementary fixtures."""
 from __future__ import annotations
 
 from pathlib import Path
 import pandas as pd
 import pytest
 
-from app.analytics.profiling import load_dataset_safe
+from app.analytics.date_parser import parse_dates_smart
+from app.analytics.profiling import classify_column_semantics, load_dataset_safe
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
 
 
-def test_messy_csv_parses_headers_currency_negatives_and_sums_to_109680():
-    df, warnings = load_dataset_safe(FIXTURES / "sightloom_messy.csv", ".csv")
-    # Blank and duplicate headers must be renamed uniquely without collisions
-    assert len(df.columns) == len(set(df.columns))
-    assert all(str(c).strip() != "" for c in df.columns)
-    assert "amount" in df.columns
-
-    # Exact sum of amount: 1200 + 2500 + 100000 + (-450) + NA + 6430 = 109,680
-    amount_num = pd.to_numeric(df["amount"], errors="coerce")
-    total = float(amount_num.sum())
-    assert total == pytest.approx(109680.0, abs=0.01), (
-        f"Expected amount sum 109680.0, got {total}. Values: {df['amount'].tolist()}"
-    )
-    # Leading zeros in item_id must be preserved
-    assert str(df["item_id"].iloc[0]).startswith("000"), f"Lost leading zeros: {df['item_id'].tolist()}"
+def test_real_messy_csv_m1_to_m6():
+    df, _ = load_dataset_safe(FIXTURES / "sightloom_messy.csv", ".csv")
+    # M1: blank header gets generated name
+    assert "col_2" in df.columns
+    # M2: duplicate "amount" columns kept apart
+    assert "amount" in df.columns and "amount_2" in df.columns
+    # M3: exact sum of amount = 109,680 (with (450) as -450, NA and blank missing)
+    total = float(pd.to_numeric(df["amount"], errors="coerce").sum())
+    assert total == pytest.approx(109680.0, abs=0.01)
+    # M4: zip keeps leading zeros
+    assert df["zip"].iloc[0] == "00123"
+    assert df["zip"].iloc[5] == "00007"
+    # M5: joined parsed as day/month/year (5 January to 12 September 2026)
+    dt, fmt = parse_dates_smart(df["joined"])
+    assert fmt == "%d/%m/%Y"
+    assert dt.min().strftime("%Y-%m-%d") == "2026-01-05"
+    assert dt.max().strftime("%Y-%m-%d") == "2026-09-12"
+    # M6: active treated as boolean even with mixed tokens (Y/N/Yes/No/y/n/TRUE/FALSE/1/0)
+    assert classify_column_semantics(df["active"])["semantic_type"] == "boolean"
 
 
 def test_wide_csv_loads_all_65_columns():

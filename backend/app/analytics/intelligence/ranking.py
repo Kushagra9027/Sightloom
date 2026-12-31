@@ -147,7 +147,28 @@ def score_and_classify_finding(
     conf_w = _confidence_weight(finding.confidence)
     nov_w = _novelty_weight(finding.category)
     dq_imp = 0.90 if finding.category in ("data_quality", "caveat") else max(0.10, min(0.60, s.missing_cells_pct / 100.0))
-    usefulness = 0.88 if finding.category in ("relationship", "trend", "segment_difference", "structural_change", "caveat") else 0.72
+    # Prefer actionable trends, declining segments, and behavioral drivers over definitional price-by-category gaps
+    col_blob = " ".join(str(c).lower() for c in (finding.relevant_columns or []))
+    text_blob = f"{finding.title or ''} {finding.what_happened or ''} {finding.explanation or ''}".lower()
+    is_definitional_price_gap = (
+        finding.category == "segment_difference"
+        and "unit_price" in col_blob
+        and not any(kw in text_blob for kw in ("declin", "drop", "peak", "trend", "change", "yoy", "shift", "growth"))
+    )
+    is_actionable_signal = (
+        finding.category in ("trend", "structural_change", "relationship")
+        or any(kw in text_blob for kw in ("declin", "drop", "fall", "peak", "spike", "season", "return", "rating", "discount", "delivery"))
+    )
+    if is_definitional_price_gap:
+        usefulness = 0.32
+        nov_w = min(nov_w, 0.35)
+    elif is_actionable_signal:
+        usefulness = 0.96
+        nov_w = max(nov_w, 0.88)
+    elif finding.category in ("segment_difference", "caveat"):
+        usefulness = 0.86
+    else:
+        usefulness = 0.68
     interp_w = _interpretability_weight(finding)
 
     # Check whether active analytical caveats weaken this finding's reliability

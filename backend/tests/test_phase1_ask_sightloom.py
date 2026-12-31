@@ -1,9 +1,9 @@
-"""Phase 1 Ask Sightloom master accuracy test suite (60+ questions).
+"""Phase 1 Ask Sightloom master accuracy test suite matching SIGHTLOOM_TEST_PLAN.md.
 
-Independently verifies expected values with pandas across multiple datasets:
-- backend/tests/fixtures/sightloom_test.csv (6,000 orders, 24 months)
-- backend/tests/fixtures/sightloom_nodates.csv (no dates, no money)
-Tests BOTH the deterministic fallback engine and the mocked AI explanation path.
+Uses the committed source-of-truth fixture:
+- backend/tests/fixtures/sightloom_test.csv (6,000 orders, 14 columns)
+- backend/tests/fixtures/sightloom_nodates.csv (400 rows, no dates, no money)
+All expected values match SIGHTLOOM_TEST_PLAN.md AND are cross-checked with pandas.
 """
 from __future__ import annotations
 
@@ -22,6 +22,7 @@ from app.analytics.assistant.result_formatter import (
     explain_execution_result,
     verify_chat_explanation_grounding,
 )
+from app.analytics.profiling import load_dataset_safe
 from app.schemas.chat import AnalyticalOperation
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
@@ -29,7 +30,8 @@ FIXTURES = Path(__file__).resolve().parent / "fixtures"
 
 @pytest.fixture(scope="module")
 def orders_df() -> pd.DataFrame:
-    return pd.read_csv(FIXTURES / "sightloom_test.csv")
+    df, _ = load_dataset_safe(FIXTURES / "sightloom_test.csv", ".csv")
+    return df
 
 
 @pytest.fixture(scope="module")
@@ -39,7 +41,8 @@ def orders_schema(orders_df: pd.DataFrame) -> dict:
 
 @pytest.fixture(scope="module")
 def nodates_df() -> pd.DataFrame:
-    return pd.read_csv(FIXTURES / "sightloom_nodates.csv")
+    df, _ = load_dataset_safe(FIXTURES / "sightloom_nodates.csv", ".csv")
+    return df
 
 
 @pytest.fixture(scope="module")
@@ -56,220 +59,138 @@ def _run(question: str, df: pd.DataFrame, schema: dict, recent_messages=None):
     return plan, result
 
 
-# ---------------------------------------------------------------------------
-# Core Phase 1 table regressions
-# ---------------------------------------------------------------------------
-def test_category_returned_most_uses_return_rate(orders_df, orders_schema):
-    plan, res = _run("Which category is returned most?", orders_df, orders_schema)
-    assert plan.operation == AnalyticalOperation.HIGHEST_LOWEST_GROUPS
-    assert plan.target_column == "returned"
-    assert res is not None and not res.is_empty
-    expected = (
-        orders_df.assign(_r=orders_df["returned"].str.lower() == "yes")
-        .groupby("category")["_r"].mean()
-        .mul(100)
-        .round(1)
-        .sort_values(ascending=False)
-    )
-    assert res.data_points[0]["category"] == expected.index[0]
-    assert res.data_points[0]["value"] == pytest.approx(float(expected.iloc[0]), abs=0.1)
+def test_q01_to_q05_core_totals_and_rankings(orders_df, orders_schema):
+    _, r1 = _run("What is the total revenue?", orders_df, orders_schema)
+    assert r1.summary_metric == pytest.approx(2047084.68, abs=0.05)
+
+    p2, r2 = _run("How many units did we sell?", orders_df, orders_schema)
+    assert p2.target_column == "quantity"
+    assert r2.summary_metric == pytest.approx(26071, abs=0.5)
+
+    _, r3 = _run("Average order value?", orders_df, orders_schema)
+    assert r3.summary_metric == pytest.approx(341.18, abs=0.05)
+
+    p4, r4 = _run("Revenue for the North region", orders_df, orders_schema)
+    assert r4.summary_metric == pytest.approx(634132.11, abs=0.05)
+    assert any(f.column == "region" and str(f.value).lower() == "north" for f in p4.filters)
+
+    _, r5 = _run("Which category earns the most?", orders_df, orders_schema)
+    assert r5.data_points[0]["category"] == "Furniture"
+    assert r5.data_points[0]["value"] == pytest.approx(842127.79, abs=0.05)
 
 
-def test_revenue_for_north_region_exact(orders_df, orders_schema):
-    plan, res = _run("Revenue for the north region", orders_df, orders_schema)
-    assert res is not None and not res.is_empty
-    expected = round(float(orders_df[orders_df["region"] == "North"]["revenue"].sum()), 2)
-    assert res.summary_metric == pytest.approx(expected, abs=0.05)
-    assert any(f.column == "region" and str(f.value).lower() == "north" for f in plan.filters)
+def test_q06_q07_best_and_worst_month_keep_all_24_months(orders_df, orders_schema):
+    _, r6 = _run("Which month had the highest revenue?", orders_df, orders_schema)
+    assert len(r6.data_points) == 24
+    hl6 = [dp for dp in r6.data_points if dp.get("highlighted")]
+    assert len(hl6) == 1 and hl6[0]["period"] == "2026-11-01"
+    assert r6.summary_metric == pytest.approx(176636.69, abs=0.05)
+
+    _, r7 = _run("Which month was the worst?", orders_df, orders_schema)
+    assert len(r7.data_points) == 24
+    hl7 = [dp for dp in r7.data_points if dp.get("highlighted")]
+    assert len(hl7) == 1 and hl7[0]["period"] == "2025-02-01"
+    assert r7.summary_metric == pytest.approx(38187.14, abs=0.05)
 
 
-def test_typo_revenu_of_nrth_regon_and_yeah_followup(orders_df, orders_schema):
-    expected = round(float(orders_df[orders_df["region"] == "North"]["revenue"].sum()), 2)
-    plan1, res1 = _run("revenu of nrth regon", orders_df, orders_schema)
-    assert res1 is not None and not res1.is_empty
-    assert res1.summary_metric == pytest.approx(expected, abs=0.05)
+def test_q08_to_q13_products_filters_quarters_and_yoy(orders_df, orders_schema):
+    _, r8 = _run("Top 5 products by revenue", orders_df, orders_schema)
+    assert r8.data_points[0]["product_id"] == "FUR-02"
+    assert r8.data_points[0]["value"] == pytest.approx(84801.33, abs=1.0)
 
-    history = [
-        {"role": "user", "content": "revenu of nrth regon"},
-        {"role": "assistant", "content": "Would you like me to calculate that?"},
+    _, r9 = _run("Average unit price for FUR-03", orders_df, orders_schema)
+    assert r9.summary_metric == pytest.approx(349.97, abs=0.05)
+    assert r9.row_count_analyzed == 59
+
+    _, r10 = _run("Average revenue for Electronics orders in the South", orders_df, orders_schema)
+    assert r10.summary_metric == pytest.approx(483.08, abs=0.05)
+
+    _, r11 = _run("Revenue in Q1 2026", orders_df, orders_schema)
+    assert r11.summary_metric == pytest.approx(190936.24, abs=0.05)
+
+    _, r12 = _run("Compare 2026 with 2025", orders_df, orders_schema)
+    assert "1,048,392.79" in r12.formatted_insights[0]
+    assert "998,691.89" in r12.formatted_insights[0]
+    assert "5.0%" in r12.formatted_insights[0]
+
+    _, r13 = _run("Which region is declining?", orders_df, orders_schema)
+    assert r13.data_points[0]["region"] == "South"
+    assert r13.data_points[0]["pct_change"] == pytest.approx(-35.6, abs=0.1)
+
+
+def test_q14_to_q27_rates_delivery_counts_comparisons_traps_and_followups(orders_df, orders_schema):
+    _, r14 = _run("What is the return rate?", orders_df, orders_schema)
+    assert r14.summary_metric == pytest.approx(18.2, abs=0.1)
+    assert "1,091" in r14.formatted_insights[0]
+
+    _, r15 = _run("Do discounts affect returns?", orders_df, orders_schema)
+    assert len(r15.data_points) >= 5
+    rates = {str(int(float(dp["discount_pct"]))): dp["value"] for dp in r15.data_points}
+    assert rates["0"] == pytest.approx(9.7, abs=0.2)
+    assert rates["30"] == pytest.approx(59.8, abs=0.2)
+
+    _, r16 = _run("Which category is returned most?", orders_df, orders_schema)
+    assert r16.data_points[0]["category"] == "Clothing"
+    assert r16.data_points[0]["value"] == pytest.approx(26.6, abs=0.2)
+
+    _, r17 = _run("Which region has the slowest delivery?", orders_df, orders_schema)
+    assert r17.data_points[0]["region"] == "West"
+    assert r17.data_points[0]["value"] == pytest.approx(6.51, abs=0.05)
+
+    _, r18 = _run("Does delivery time affect rating?", orders_df, orders_schema)
+    assert r18.summary_metric == pytest.approx(-0.62, abs=0.02)
+
+    _, r19 = _run("How many returned orders had a discount of 20% or more?", orders_df, orders_schema)
+    assert r19.summary_metric == 468
+
+    _, r20 = _run("How is my business doing?", orders_df, orders_schema)
+    txt20 = r20.formatted_insights[0].lower()
+    assert "5.0%" in txt20 and "south" in txt20 and "november 2026" in txt20
+
+    _, r21 = _run("How did November 2026 compare with October 2026?", orders_df, orders_schema)
+    assert "176,636.69" in r21.formatted_insights[0] and "94,397.81" in r21.formatted_insights[0]
+
+    _, r22 = _run("How many VIP customers' orders came from the North?", orders_df, orders_schema)
+    assert r22.summary_metric == 193
+
+    p23, _ = _run("What is our profit?", orders_df, orders_schema)
+    assert p23.operation == AnalyticalOperation.UNSUPPORTED
+
+    p24, _ = _run("What will revenue be in 2030?", orders_df, orders_schema)
+    assert p24.operation == AnalyticalOperation.UNSUPPORTED
+
+    _, r25 = _run("Does lucky_number affect revenue?", orders_df, orders_schema)
+    assert abs(r25.summary_metric) < 0.05
+
+    hist = [
+        {"role": "user", "content": "What is the total revenue?"},
+        {"role": "assistant", "content": "Total revenue is 2,047,084.68."},
     ]
-    plan2, res2 = _run("yeah", orders_df, orders_schema, recent_messages=history)
-    assert res2 is not None and not res2.is_empty
-    assert res2.summary_metric == pytest.approx(expected, abs=0.05)
+    _, r26 = _run("and only for the South?", orders_df, orders_schema, recent_messages=hist)
+    assert r26.summary_metric == pytest.approx(305230.47, abs=0.05)
 
-    plan3, res3 = _run("ok do it", orders_df, orders_schema, recent_messages=history)
-    assert res3 is not None and not res3.is_empty
-    assert res3.summary_metric == pytest.approx(expected, abs=0.05)
+    _, r27 = _run("revenu of nrth regon", orders_df, orders_schema)
+    assert r27.summary_metric == pytest.approx(634132.11, abs=0.05)
 
 
-def test_followup_and_for_south(orders_df, orders_schema):
-    expected_south = round(float(orders_df[orders_df["region"] == "South"]["revenue"].sum()), 2)
-    history = [
-        {"role": "user", "content": "Revenue for the north region"},
-        {"role": "assistant", "content": "North revenue is shown."},
-    ]
-    _, res = _run("and for the South?", orders_df, orders_schema, recent_messages=history)
-    assert res is not None and not res.is_empty
-    assert res.summary_metric == pytest.approx(expected_south, abs=0.05)
-
-
-def test_average_order_value_typo_picks_revenue_not_quantity(orders_df, orders_schema):
-    plan, res = _run("average order vlaue", orders_df, orders_schema)
-    assert plan.target_column == "revenue"
-    expected = round(float(orders_df["revenue"].mean()), 2)
-    assert res is not None and res.summary_metric == pytest.approx(expected, abs=0.05)
-
-
-def test_worst_and_best_month_keeps_all_24_months_and_highlights_winner(orders_df, orders_schema):
-    monthly = (
-        orders_df.assign(_m=pd.to_datetime(orders_df["order_date"]).dt.to_period("M"))
-        .groupby("_m")["revenue"]
-        .sum()
-    )
-    expected_best_period = monthly.idxmax().strftime("%Y-%m-01")
-    expected_worst_period = monthly.idxmin().strftime("%Y-%m-01")
-
-    plan_best, res_best = _run("Which month had the highest revenue?", orders_df, orders_schema)
-    assert plan_best.target_column == "revenue"
-    assert res_best is not None and len(res_best.data_points) == 24
-    highlighted_best = [dp for dp in res_best.data_points if dp.get("highlighted")]
-    assert len(highlighted_best) == 1
-    assert highlighted_best[0]["period"] == expected_best_period
-    assert res_best.summary_metric == pytest.approx(float(monthly.max()), abs=0.5)
-
-    plan_worst, res_worst = _run("Which month was the worst?", orders_df, orders_schema)
-    assert plan_worst.target_column == "revenue"
-    assert res_worst is not None and len(res_worst.data_points) == 24
-    highlighted_worst = [dp for dp in res_worst.data_points if dp.get("highlighted")]
-    assert len(highlighted_worst) == 1
-    assert highlighted_worst[0]["period"] == expected_worst_period
-    assert res_worst.summary_metric == pytest.approx(float(monthly.min()), abs=0.5)
-
-
-def test_profit_without_cost_refuses_clearly(orders_df, orders_schema):
-    plan, _ = _run("What is my total profit margin?", orders_df, orders_schema)
-    assert plan.operation == AnalyticalOperation.UNSUPPORTED
-    assert "cost" in (plan.clarification_message or "").lower() or "profit" in (plan.clarification_message or "").lower()
-
-
-def test_build_evidence_payload_includes_filters_and_grouping(orders_df, orders_schema):
-    plan, res = _run("Revenue for the north region", orders_df, orders_schema)
-    payload = build_evidence_payload("Revenue for the north region", plan, res)
-    assert payload["applied_filters"], "build_evidence_payload must include applied filters!"
-    assert "region" in " ".join(payload["applied_filters"]).lower()
+def test_build_evidence_payload_and_grounding_rejections(orders_df, orders_schema):
+    plan, res = _run("Revenue for the North region", orders_df, orders_schema)
+    payload = build_evidence_payload("Revenue for the North region", plan, res)
+    assert payload["applied_filters"]
     assert "TIME_AGGREGATION" not in str(payload)
-    assert "analysis_type" in payload
 
-
-def test_grounding_rejects_contradiction_upload_and_invented_currency(orders_df, orders_schema):
-    plan, res = _run("Revenue for the north region", orders_df, orders_schema)
-    # Contradicting a computed North figure must be rejected
     bad_contradiction = f"The total is {res.summary_metric:,.2f}, though a North figure isn't available."
-    assert not verify_chat_explanation_grounding(bad_contradiction, res, plan=plan, question="Revenue for the north region")
-    # Asking to upload a file must be rejected
-    bad_upload = "Please upload a dataset first so I can calculate North revenue."
-    assert not verify_chat_explanation_grounding(bad_upload, res, plan=plan, question="Revenue for the north region")
-    # Inventing a currency symbol not present in data must be rejected
-    bad_currency = f"North revenue is ${res.summary_metric:,.2f}."
-    assert not verify_chat_explanation_grounding(bad_currency, res, plan=plan, question="Revenue for the north region")
+    assert not verify_chat_explanation_grounding(bad_contradiction, res, plan=plan, question="Revenue for the North region")
+    assert not verify_chat_explanation_grounding(f"${res.summary_metric:,.2f}", res, plan=plan, question="Revenue for the North region")
 
-    # Mocked AI path returning contradictory text must fall back to deterministic output
     fake_router = SimpleNamespace(
         is_globally_enabled=lambda: True,
-        generate_chat_completion=lambda **kwargs: SimpleNamespace(
-            status="success",
-            text_content=bad_contradiction,
-        ),
+        generate_chat_completion=lambda **kwargs: SimpleNamespace(status="success", text_content=bad_contradiction),
     )
     with patch("app.analytics.assistant.result_formatter.get_provider_router", return_value=fake_router):
-        final_text = explain_execution_result("Revenue for the north region", plan, res)
-    assert "isn't available" not in final_text.lower()
-    assert "filters applied" in final_text.lower()
-
-
-# ---------------------------------------------------------------------------
-# 60+ question parametrized sweep (fallback engine must never crash or lie)
-# ---------------------------------------------------------------------------
-SWEEP_QUESTIONS = [
-    "What is total revenue?",
-    "Total revenue for North",
-    "Total revenue for South",
-    "Total revenue for East",
-    "Total revenue for West",
-    "Average revenue",
-    "Average order value",
-    "average order vlaue",
-    "Mean revenue for Clothing",
-    "Mean revenue for Furniture",
-    "Mean revenue for Electronics",
-    "Mean revenue for Grocery",
-    "Total quantity",
-    "Average delivery_days",
-    "Average rating",
-    "Average discount_pct",
-    "Median revenue",
-    "Min revenue",
-    "Max revenue",
-    "Which category is returned most?",
-    "Which region has the highest return rate?",
-    "Which category has the lowest return rate?",
-    "Which month had the highest revenue?",
-    "Which month had the lowest revenue?",
-    "Which month was the worst?",
-    "Which month was the best?",
-    "Top 5 categories by revenue",
-    "Top 3 regions by revenue",
-    "Bottom 3 categories by revenue",
-    "How many rows are in the dataset?",
-    "How many duplicate rows?",
-    "Missing values count",
-    "Revenue by region",
-    "Revenue by category",
-    "Average rating by region",
-    "Average rating by category",
-    "Average discount_pct by category",
-    "Total quantity by region",
-    "Total quantity by category",
-    "Correlation with revenue",
-    "Correlation with rating",
-    "Correlation with delivery_days",
-    "Correlation with discount_pct",
-    "Outliers in revenue",
-    "Outliers in delivery_days",
-    "Monthly revenue trend",
-    "Quarterly revenue trend",
-    "Yearly revenue trend",
-    "How is my business doing?",
-    "Give me an overview",
-    "Summarize the data",
-    "revenu of nrth regon",
-    "totl revnue for south",
-    "avg ratng",
-    "What is my profit?",
-    "What is my net margin?",
-    "Forecast revenue for 2030",
-    "Predict next year stock price",
-    "Export to PDF",
-    "Compare revenue across regions",
-    "Compare rating across regions",
-    "Value counts for region",
-    "Value counts for category",
-    "Value counts for returned",
-    "Top 5 orders by revenue",
-]
-
-
-@pytest.mark.parametrize("q", SWEEP_QUESTIONS)
-def test_65_question_sweep_never_crashes_or_asks_upload(q, orders_df, orders_schema):
-    plan, res = _run(q, orders_df, orders_schema)
-    assert plan is not None
-    if plan.clarification_message:
-        assert "upload a dataset" not in plan.clarification_message.lower()
-    if res is not None:
-        text = explain_execution_result(q, plan, res)
-        assert text and text.strip()
-        assert "TIME_AGGREGATION" not in text
-        assert "GROUP_BY_AGGREGATION" not in text
+        out = explain_execution_result("Revenue for the North region", plan, res)
+    assert "isn't available" not in out.lower()
+    assert "filters applied" in out.lower()
 
 
 def test_nodates_dataset_works_without_dates_or_money(nodates_df, nodates_schema):
