@@ -262,10 +262,10 @@ export default function DataProfileTab({
         <div className="space-y-3">
             {/* Top Search & Type Filter Bar */}
             <div
-                className="flex flex-col lg:flex-row lg:items-center justify-between gap-3 p-3 rounded-2xl border border-neutral-200/80 dark:border-white/[0.09] bg-white/80 dark:bg-[rgba(22,28,40,0.58)] backdrop-blur-[12px]"
+                className="flex flex-wrap items-center justify-between gap-3 p-3 rounded-2xl border border-neutral-200/80 dark:border-white/[0.09] bg-white/80 dark:bg-[rgba(22,28,40,0.58)] backdrop-blur-[12px]"
             >
-                <div className="flex items-center gap-3 flex-1">
-                    <div className="relative flex-1 max-w-sm">
+                <div className="flex flex-wrap items-center gap-3 flex-1 min-w-[220px]">
+                    <div className="relative flex-1 min-w-[190px] max-w-sm">
                         <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none" style={{ color: "var(--text-faint)" }} />
                         <input
                             type="text"

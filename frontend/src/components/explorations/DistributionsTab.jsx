@@ -428,13 +428,13 @@ export default function DistributionsTab({
                 {isNumeric ? (
                     <>
                         <div className="p-3 rounded-xl border border-neutral-200/90 dark:border-[#1A202A] bg-white dark:bg-[#0C0F14]">
-                            <span className="text-[10px] font-semibold text-neutral-400 uppercase tracking-wider block">Mean (&mu;)</span>
+                            <span className="text-[10px] font-semibold text-neutral-400 uppercase tracking-wider block">Mean (<span className="normal-case">&mu;</span>)</span>
                             <span className="text-base font-bold text-neutral-900 dark:text-white font-mono">
                                 {summaryStats.mean?.toLocaleString(undefined, { maximumFractionDigits: 2 }) ?? "--"}
                             </span>
                         </div>
                         <div className="p-3 rounded-xl border border-neutral-200/90 dark:border-[#1A202A] bg-white dark:bg-[#0C0F14]">
-                            <span className="text-[10px] font-semibold text-neutral-400 uppercase tracking-wider block">Std Deviation (&sigma;)</span>
+                            <span className="text-[10px] font-semibold text-neutral-400 uppercase tracking-wider block">Std Deviation (<span className="normal-case">&sigma;</span>)</span>
                             <span className="text-base font-bold text-neutral-900 dark:text-white font-mono">
                                 {summaryStats.std?.toLocaleString(undefined, { maximumFractionDigits: 2 }) ?? "--"}
                             </span>

@@ -355,8 +355,8 @@ export default function AdaptiveDashboardGrid({
                                 <p className="text-[12px] text-[var(--text-muted)] leading-snug line-clamp-2">
                                     {stripStatJargon(kpi.why_important || kpi.explanation)}
                                 </p>
-                                <div className="flex items-center justify-between gap-2 text-[11px] font-medium">
-                                    <span className="inline-flex items-center gap-1 text-[var(--text-faint)] group-hover:text-[var(--accent)] transition-colors truncate">
+                                <div className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 text-[11px] font-medium">
+                                    <span className="inline-flex items-center gap-1 text-[var(--text-faint)] group-hover:text-[var(--accent)] transition-colors whitespace-nowrap">
                                         <Info size={11} />
                                         Inspect metric
                                     </span>

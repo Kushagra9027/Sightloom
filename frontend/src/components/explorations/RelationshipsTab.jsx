@@ -236,8 +236,8 @@ export default function RelationshipsTab({
         <div className="space-y-4">
             {/* Sub-navigation & Caveat Header */}
             <div className="p-3.5 rounded-[var(--radius-xl)] border border-[var(--border)] bg-[var(--surface)] shadow-xs space-y-2">
-                <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-                    <div className="flex items-center gap-1.5 overflow-x-auto text-xs">
+                <div className="flex flex-col lg:flex-row lg:items-center justify-between gap-3">
+                    <div className="flex flex-wrap items-center gap-1.5 text-xs">
                         {[
                             { id: "scatter", label: "Bivariate Scatter Plot" },
                             { id: "correlation", label: "Correlation Heatmap" },
@@ -248,7 +248,7 @@ export default function RelationshipsTab({
                                 key={tab.id}
                                 type="button"
                                 onClick={() => setSubTab(tab.id)}
-                                className={`px-3 py-1.5 rounded-[var(--radius-md)] font-semibold transition cursor-pointer whitespace-nowrap ${
+                                className={`px-3 py-1.5 rounded-[var(--radius-md)] font-semibold transition cursor-pointer whitespace-nowrap shrink-0 ${
                                     subTab === tab.id
                                         ? "bg-[var(--accent)] text-white"
                                         : "bg-[var(--surface-raised)] text-[var(--text-muted)] hover:text-[var(--text)]"
@@ -260,7 +260,7 @@ export default function RelationshipsTab({
                     </div>
 
                     {/* Statistical caveat notice */}
-                    <div className="flex items-center gap-1.5 text-[10px] text-[var(--text-muted)] font-mono">
+                    <div className="flex items-center gap-1.5 text-[10px] text-[var(--text-muted)] font-mono shrink-0">
                         <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: "var(--chart-1)" }} />
                         <span>Correlation never implies causation.</span>
                     </div>

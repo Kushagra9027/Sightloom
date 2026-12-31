@@ -47,23 +47,29 @@ export default function SegmentedPillMeters({
                                 onItemClick?.({ ...item, label, name: label });
                             }
                         }}
-                        className={`grid grid-cols-[minmax(0,1fr)_120px_108px] items-center gap-3 px-2.5 py-2 rounded-lg cursor-pointer transition-opacity ${
+                        className={`flex flex-col gap-1.5 px-2.5 py-2 rounded-lg cursor-pointer transition-opacity w-full min-w-0 ${
                             isSel ? "bg-[var(--accent-subtle)]" : "hover:bg-[var(--surface-raised)]"
                         }`}
                         style={{ opacity: dimmed ? 0.48 : 1 }}
                         title={`${label}: ${formatCompactNumber(val)} (${pct.toFixed(1)}%)`}
                     >
-                        <span className="text-xs font-sans text-[var(--text)] truncate min-w-0">
-                            {formatCategoryLabel(label, 24)}
-                        </span>
+                        <div className="flex items-center justify-between gap-2 min-w-0">
+                            <span className="text-xs font-sans font-medium text-[var(--text)] truncate min-w-0">
+                                {formatCategoryLabel(label, 28)}
+                            </span>
+                            <div className="flex items-center gap-2 shrink-0 font-mono tabular-nums text-[11.5px]">
+                                <span className="font-semibold text-[var(--text)] whitespace-nowrap">{formatCompactNumber(val)}</span>
+                                <span className="text-[var(--text-muted)] min-w-[40px] text-right whitespace-nowrap">{pct.toFixed(1)}%</span>
+                            </div>
+                        </div>
 
-                        <div className="flex items-center gap-1 w-[120px] shrink-0">
+                        <div className="flex items-center gap-1 w-full">
                             {Array.from({ length: segments }).map((_, sIdx) => {
                                 const filled = sIdx < filledCount;
                                 return (
                                     <span
                                         key={sIdx}
-                                        className="flex-1 h-2 rounded-[3px] transition-all duration-300"
+                                        className="flex-1 h-1.5 rounded-[3px] transition-all duration-300"
                                         style={{
                                             backgroundColor: filled ? color : "var(--surface-raised)",
                                             boxShadow: filled && !reduceEffects ? `0 0 6px ${color}55` : undefined
@@ -71,11 +77,6 @@ export default function SegmentedPillMeters({
                                     />
                                 );
                             })}
-                        </div>
-
-                        <div className="flex items-center gap-2 w-[108px] shrink-0 font-mono tabular-nums text-xs justify-end">
-                            <span className="font-semibold text-[var(--text)]">{formatCompactNumber(val)}</span>
-                            <span className="text-[var(--text-muted)] w-12 text-right">{pct.toFixed(1)}%</span>
                         </div>
                     </div>
                 );

@@ -703,7 +703,7 @@ export default function ExplorationsWorkspace({
                     headerHidden ? "pointer-events-none" : ""
                 }`}
             >
-                <div className="relative rounded-[20px] border border-neutral-200/45 dark:border-white/[0.055] bg-white/45 dark:bg-[rgba(8,10,16,0.28)] backdrop-blur-[32px] backdrop-saturate-[200%] shadow-[0_8px_32px_rgba(15,23,42,0.05),inset_0_1px_0_rgba(255,255,255,0.45)] dark:shadow-[0_18px_48px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.08)] px-3 py-1.5 transition-all">
+                <div className="relative rounded-[20px] border border-neutral-200/60 dark:border-white/[0.08] bg-white/82 dark:bg-[rgba(8,10,16,0.78)] backdrop-blur-[28px] backdrop-saturate-[190%] shadow-[0_10px_32px_rgba(15,23,42,0.08),inset_0_1px_0_rgba(255,255,255,0.55)] dark:shadow-[0_18px_48px_rgba(0,0,0,0.52),inset_0_1px_0_rgba(255,255,255,0.10)] px-3 py-1.5 transition-all">
                     {/* Clipped decorative ultra-soft refraction glow (no harsh white edge) */}
                     <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden rounded-[20px]">
                         <div className="absolute inset-x-8 top-0 h-px bg-gradient-to-r from-transparent via-white/15 to-transparent" />

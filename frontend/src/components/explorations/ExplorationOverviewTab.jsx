@@ -690,13 +690,13 @@ export default function ExplorationOverviewTab({
                         ? "grid-cols-1 sm:grid-cols-3"
                         : adaptiveKpis.kpiList.length === 2
                             ? "grid-cols-1 sm:grid-cols-2"
-                            : "grid-cols-2 lg:grid-cols-4"
+                            : "grid-cols-1 sm:grid-cols-2 xl:grid-cols-4"
             }`}>
                 {adaptiveKpis.kpiList.map((kpi) => (
                     <div
                         key={kpi.id}
                         onClick={() => setKpiModal(kpi)}
-                        className="group relative flex flex-col justify-between px-3 py-2.5 rounded-2xl border border-white/80 dark:border-white/[0.09] bg-white/68 dark:bg-[rgba(22,28,40,0.55)] backdrop-blur-[18px] backdrop-saturate-[160%] shadow-[0_8px_26px_rgba(15,23,42,0.05),inset_0_1px_0_rgba(255,255,255,0.92)] dark:shadow-none hover:border-[var(--accent)]/45 hover:shadow-[0_12px_30px_rgba(15,23,42,0.09),inset_0_1px_0_rgba(255,255,255,0.95)] dark:hover:shadow-[0_8px_24px_rgba(0,0,0,0.32)] transition-all cursor-pointer text-left"
+                        className="group relative min-w-0 overflow-hidden flex flex-col justify-between px-3 py-2.5 rounded-2xl border border-white/80 dark:border-white/[0.09] bg-white/68 dark:bg-[rgba(22,28,40,0.55)] backdrop-blur-[18px] backdrop-saturate-[160%] shadow-[0_8px_26px_rgba(15,23,42,0.05),inset_0_1px_0_rgba(255,255,255,0.92)] dark:shadow-none hover:border-[var(--accent)]/45 hover:shadow-[0_12px_30px_rgba(15,23,42,0.09),inset_0_1px_0_rgba(255,255,255,0.95)] dark:hover:shadow-[0_8px_24px_rgba(0,0,0,0.32)] transition-all cursor-pointer text-left"
                     >
                         <div>
                             <div className="flex items-center justify-between gap-2 mb-1.5 min-h-[22px]">
