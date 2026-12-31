@@ -3,7 +3,7 @@ import GlassSelect from "../common/GlassSelect";
 import HyperChartCard from "./hypercharts/HyperChartCard";
 import GradientBarChart from "./hypercharts/GradientBarChart";
 import { CHART_PALETTE, formatCompactNumber, formatValueWithContext } from "./hypercharts/chartTheme";
-import { queryDatasetExploration } from "../../services/api";
+import { queryDatasetExploration, formatApiError } from "../../services/api";
 import { usePalette } from "../../context/PaletteContext";
 
 export default function ComparisonsTab({
@@ -140,7 +140,7 @@ export default function ComparisonsTab({
                 if (isMounted) setGroupResult(res.data);
             })
             .catch((err) => {
-                if (isMounted) setGroupError(err.response?.data?.detail || "Failed to calculate group comparison.");
+                if (isMounted) setGroupError(formatApiError(err, "Failed to calculate group comparison."));
             })
             .finally(() => {
                 if (isMounted) setGroupLoading(false);

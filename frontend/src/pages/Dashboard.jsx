@@ -7,9 +7,11 @@ import {
     getDatasetInsights,
     getDatasetAiInsights,
     getPredictionJobs,
-    getUserActivitySummary
+    getUserActivitySummary,
+    formatApiError
 } from "../services/api";
 import { useAuth } from "../context/AuthContext";
+import SectionErrorBoundary from "../components/common/SectionErrorBoundary";
 
 import Sidebar from "../components/dashboard/Sidebar";
 import DashboardHeader from "../components/dashboard/DashboardHeader";
@@ -157,7 +159,7 @@ export default function Dashboard() {
             console.error("Failed to load datasets:", err);
             // If 401 and not authenticated, we keep datasets empty
             if (err.response?.status !== 401) {
-                setError(err.response?.data?.detail || "Unable to retrieve datasets. Check your connection.");
+                setError(formatApiError(err, "Unable to retrieve datasets. Check your connection."));
             }
         }
     }, []);
@@ -219,7 +221,7 @@ export default function Dashboard() {
             coreOk = false;
             coreErr = err;
             if (!refresh) {
-                setError(err.response?.data?.detail || "Failed to load statistical profile. Please try again.");
+                setError(formatApiError(err, "Failed to load statistical profile. Please try again."));
             }
         } finally {
             if (!controller.signal.aborted) setLoadingStats(false);
@@ -377,19 +379,21 @@ export default function Dashboard() {
                 >
                     {isAskTab ? (
                         <div key="ask-sightloom" className="page-disperse-in flex-1 min-h-0 flex flex-col">
-                        <AskDatavynWorkspace
-                            embedded
-                            user={user}
-                            datasets={datasets}
-                            selectedDatasetId={selectedId || (datasets.length > 0 ? String(datasets[0].id) : "")}
-                            onSelectDataset={handleSelectDataset}
-                            onBackToDashboard={() => setActiveTab("overview")}
-                            onNavigateExplorations={() => handleTabChange("explorations")}
-                            onOpenUpload={handleOpenUpload}
-                            initialProfile={profile}
-                            initialQuestion={pendingAskQuestion}
-                            onConsumeInitialQuestion={() => setPendingAskQuestion("")}
-                        />
+                        <SectionErrorBoundary label="Ask Sightloom" resetKey={`ask-${selectedId}`}>
+                            <AskDatavynWorkspace
+                                embedded
+                                user={user}
+                                datasets={datasets}
+                                selectedDatasetId={selectedId || (datasets.length > 0 ? String(datasets[0].id) : "")}
+                                onSelectDataset={handleSelectDataset}
+                                onBackToDashboard={() => setActiveTab("overview")}
+                                onNavigateExplorations={() => handleTabChange("explorations")}
+                                onOpenUpload={handleOpenUpload}
+                                initialProfile={profile}
+                                initialQuestion={pendingAskQuestion}
+                                onConsumeInitialQuestion={() => setPendingAskQuestion("")}
+                            />
+                        </SectionErrorBoundary>
                         </div>
                     ) : (
                     <div key={activeTab} className="page-disperse-in max-w-7xl w-full mx-auto space-y-6">
@@ -433,89 +437,101 @@ export default function Dashboard() {
                         {/* TAB 1: WORKSPACE OVERVIEW (Kaggle x Sightloom x Antigravity)  */}
                         {/* ------------------------------------------------------------- */}
                         {activeTab === "overview" && (
-                            <WorkspaceOverview
-                                userName={user?.name}
-                                datasets={datasets}
-                                predictionJobs={predictionJobs}
-                                activitySummary={activitySummary}
-                                onOpenUpload={handleOpenUpload}
-                                onOpenDataset={handleOpenDataset}
-                                onExploreData={handleExploreDataAction}
-                                onNavigateAskSightloom={() => setActiveTab("ask-sightloom")}
-                                onNavigatePredictions={() => setActiveTab("predictions")}
-                                onViewAllDatasets={() => setActiveTab("my-datasets")}
-                                onViewAllActivity={() => setActiveTab("activity")}
-                            />
+                            <SectionErrorBoundary label="Workspace Overview" resetKey={activeTab}>
+                                <WorkspaceOverview
+                                    userName={user?.name}
+                                    datasets={datasets}
+                                    predictionJobs={predictionJobs}
+                                    activitySummary={activitySummary}
+                                    onOpenUpload={handleOpenUpload}
+                                    onOpenDataset={handleOpenDataset}
+                                    onExploreData={handleExploreDataAction}
+                                    onNavigateAskSightloom={() => setActiveTab("ask-sightloom")}
+                                    onNavigatePredictions={() => setActiveTab("predictions")}
+                                    onViewAllDatasets={() => setActiveTab("my-datasets")}
+                                    onViewAllActivity={() => setActiveTab("activity")}
+                                />
+                            </SectionErrorBoundary>
                         )}
 
                         {/* ------------------------------------------------------------- */}
                         {/* TAB 2: MY DATASETS VIEW                                       */}
                         {/* ------------------------------------------------------------- */}
                         {(activeTab === "my-datasets" || activeTab === "datasets") && (
-                            <MyDatasetsView
-                                datasets={datasets}
-                                onOpenUpload={handleOpenUpload}
-                                onOpenDataset={handleOpenDataset}
-                                onExploreDataset={handleOpenDataset}
-                                onAskSightloom={() => setActiveTab("ask-sightloom")}
-                                onPredictDataset={() => setActiveTab("predictions")}
-                            />
+                            <SectionErrorBoundary label="My Datasets" resetKey={activeTab}>
+                                <MyDatasetsView
+                                    datasets={datasets}
+                                    onOpenUpload={handleOpenUpload}
+                                    onOpenDataset={handleOpenDataset}
+                                    onExploreDataset={handleOpenDataset}
+                                    onAskSightloom={() => setActiveTab("ask-sightloom")}
+                                    onPredictDataset={() => setActiveTab("predictions")}
+                                />
+                            </SectionErrorBoundary>
                         )}
 
                         {/* ------------------------------------------------------------- */}
                         {/* TAB 3: EXPLORATIONS (Dataset Analytical Workspace)           */}
                         {/* ------------------------------------------------------------- */}
                         {(activeTab === "explorations" || activeTab === "explorer") && (
-                            <ExplorationsWorkspace
-                                datasets={datasets}
-                                selectedId={selectedId}
-                                onSelectDataset={handleSelectDataset}
-                                profile={profile}
-                                advancedEda={advancedEda}
-                                insightsData={insightsData}
-                                loading={loadingStats}
-                                onRefresh={(refresh = true) => selectedId && fetchDatasetDetails(selectedId, refresh)}
-                                onOpenUpload={handleOpenUpload}
-                                onAskFollowUp={(q) => {
-                                    setPendingAskQuestion(q || "");
-                                    handleTabChange("ask-sightloom");
-                                }}
-                            />
+                            <SectionErrorBoundary label="Explorations" resetKey={`${activeTab}-${selectedId}`}>
+                                <ExplorationsWorkspace
+                                    datasets={datasets}
+                                    selectedId={selectedId}
+                                    onSelectDataset={handleSelectDataset}
+                                    profile={profile}
+                                    advancedEda={advancedEda}
+                                    insightsData={insightsData}
+                                    loading={loadingStats}
+                                    onRefresh={(refresh = true) => selectedId && fetchDatasetDetails(selectedId, refresh)}
+                                    onOpenUpload={handleOpenUpload}
+                                    onAskFollowUp={(q) => {
+                                        setPendingAskQuestion(q || "");
+                                        handleTabChange("ask-sightloom");
+                                    }}
+                                />
+                            </SectionErrorBoundary>
                         )}
 
                         {/* ------------------------------------------------------------- */}
                         {/* TAB 4: PREDICTIVE STUDIO                                      */}
                         {/* ------------------------------------------------------------- */}
                         {activeTab === "predictions" && (
-                            <PredictiveWorkspace
-                                datasetId={selectedId || (datasets.length > 0 ? String(datasets[0].id) : "")}
-                                datasetName={activeDataset?.original_filename || activeDataset?.name || (datasets[0]?.original_filename || datasets[0]?.name)}
-                                profile={profile}
-                                datasets={datasets}
-                                onSelectDataset={handleSelectDataset}
-                            />
+                            <SectionErrorBoundary label="Predictive Studio" resetKey={`${activeTab}-${selectedId}`}>
+                                <PredictiveWorkspace
+                                    datasetId={selectedId || (datasets.length > 0 ? String(datasets[0].id) : "")}
+                                    datasetName={activeDataset?.original_filename || activeDataset?.name || (datasets[0]?.original_filename || datasets[0]?.name)}
+                                    profile={profile}
+                                    datasets={datasets}
+                                    onSelectDataset={handleSelectDataset}
+                                />
+                            </SectionErrorBoundary>
                         )}
 
                         {/* ------------------------------------------------------------- */}
                         {/* TAB 5: RECENT ACTIVITY                                        */}
                         {/* ------------------------------------------------------------- */}
                         {activeTab === "activity" && (
-                            <RecentActivityView
-                                datasets={datasets}
-                                predictionJobs={predictionJobs}
-                                onOpenDataset={handleOpenDataset}
-                            />
+                            <SectionErrorBoundary label="Recent Activity" resetKey={activeTab}>
+                                <RecentActivityView
+                                    datasets={datasets}
+                                    predictionJobs={predictionJobs}
+                                    onOpenDataset={handleOpenDataset}
+                                />
+                            </SectionErrorBoundary>
                         )}
 
                         {/* ------------------------------------------------------------- */}
                         {/* TAB 6: SETTINGS                                               */}
                         {/* ------------------------------------------------------------- */}
                         {activeTab === "settings" && (
-                            <WorkspaceSettingsView
-                                user={user}
-                                datasets={datasets}
-                                onDisconnect={handleDisconnect}
-                            />
+                            <SectionErrorBoundary label="Workspace Settings" resetKey={activeTab}>
+                                <WorkspaceSettingsView
+                                    user={user}
+                                    datasets={datasets}
+                                    onDisconnect={handleDisconnect}
+                                />
+                            </SectionErrorBoundary>
                         )}
                     </div>
                     )}

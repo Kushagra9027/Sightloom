@@ -310,12 +310,13 @@ def classify_column_semantics(series: pd.Series) -> Dict[str, Any]:
             "reasons": ["Native boolean data type."]
         }
 
-    # Recognise both uniform and mixed boolean representations (Y/N, Yes/No, true/false, 1/0)
+    # Recognise both uniform and mixed text boolean representations (Y/N, Yes/No, true/false, mixed with 1/0)
+    # Keep pure numeric 0/1 columns falling through to the "binary" classifier below.
     if unique_count <= 10:
         str_sample = set(non_null.astype(str).str.lower().str.strip().unique())
         bool_tokens = {"true", "false", "t", "f", "yes", "no", "y", "n", "1", "0"}
         if str_sample and str_sample.issubset(bool_tokens):
-            if unique_count <= 2 or (str_sample & {"true", "false", "yes", "no", "y", "n"}):
+            if str_sample & {"true", "false", "t", "f", "yes", "no", "y", "n"}:
                 return {
                     "semantic_type": "boolean",
                     "confidence": 0.98,

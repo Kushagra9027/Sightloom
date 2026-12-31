@@ -17,7 +17,7 @@ import {
 } from "recharts";
 import HyperChartCard from "./hypercharts/HyperChartCard";
 import { CHART_SURFACE, formatCompactNumber, formatValueWithContext } from "./hypercharts/chartTheme";
-import { queryDatasetExploration, updateDatasetOverrides } from "../../services/api";
+import { queryDatasetExploration, updateDatasetOverrides, formatApiError } from "../../services/api";
 
 function formatTrendDate(dateStr, granularity) {
     if (!dateStr) return "";
@@ -195,7 +195,7 @@ export default function TrendsTab({
                 if (isMounted) setTrendData(res.data);
             })
             .catch((err) => {
-                if (isMounted) setError(err.response?.data?.detail || "Failed to aggregate temporal trend.");
+                if (isMounted) setError(formatApiError(err, "Failed to aggregate temporal trend."));
             })
             .finally(() => {
                 if (isMounted) setLoading(false);

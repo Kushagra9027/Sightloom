@@ -15,7 +15,7 @@ import GradientBarChart from "./hypercharts/GradientBarChart";
 import ParetoHyperChart from "./hypercharts/ParetoHyperChart";
 import HyperBoxPlot from "./hypercharts/HyperBoxPlot";
 const HorizontalBoxPlot = HyperBoxPlot;
-import { CHART_PALETTE, CHART_SURFACE, formatCompactNumber, formatValueWithContext } from "./hypercharts/chartTheme";
+import { formatCompactNumber } from "./hypercharts/chartTheme";
 import { queryDatasetExploration, updateDatasetOverrides } from "../../services/api";
 import { usePalette } from "../../context/PaletteContext";
 

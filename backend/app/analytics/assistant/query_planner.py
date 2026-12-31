@@ -714,6 +714,14 @@ def generate_heuristic_plan(
             val_f.append(QueryFilter(column=bool_col_hit, operator=FilterOperator.EQ, value=truthy))
         all_count_filters = date_f + val_f + num_f
         if all_count_filters:
+            # Preserve THRESHOLD_COUNT for pure single-metric numeric threshold questions (no categorical/boolean filter)
+            if num_f and not val_f and not date_f and len(num_f) == 1:
+                return StructuredQueryPlan(
+                    operation=AnalyticalOperation.THRESHOLD_COUNT,
+                    target_column=num_f[0].column,
+                    filters=num_f,
+                    confidence=0.94,
+                )
             return StructuredQueryPlan(
                 operation=AnalyticalOperation.COUNT,
                 filters=all_count_filters,

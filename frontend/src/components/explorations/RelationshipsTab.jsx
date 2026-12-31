@@ -18,7 +18,7 @@ import HyperChartCard from "./hypercharts/HyperChartCard";
 import GradientBarChart from "./hypercharts/GradientBarChart";
 import { CHART_SURFACE, formatCompactNumber, formatValueWithContext } from "./hypercharts/chartTheme";
 import { usePalette } from "../../context/PaletteContext";
-import { queryDatasetExploration } from "../../services/api";
+import { queryDatasetExploration, formatApiError } from "../../services/api";
 
 function getDivergingCellBg(value, posHex = "#22D3EE", negHex = "#A78BFA") {
     if (value === null || value === undefined || Number.isNaN(Number(value))) return "var(--surface-raised)";
@@ -125,7 +125,7 @@ export default function RelationshipsTab({
                 if (isMounted) setScatterData(res.data);
             })
             .catch((err) => {
-                if (isMounted) setScatterError(err.response?.data?.detail || "Failed to query scatter points.");
+                if (isMounted) setScatterError(formatApiError(err, "Failed to query scatter points."));
             })
             .finally(() => {
                 if (isMounted) setScatterLoading(false);

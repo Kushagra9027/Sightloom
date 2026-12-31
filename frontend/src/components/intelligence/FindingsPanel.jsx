@@ -75,7 +75,7 @@ const removeBalancedStatParens = (input = "") => {
 };
 
 const formatInlineNumbers = (text = "") =>
-    String(text).replace(/(?<![\d.\-])(\d{4,})(\.\d+)?(?![\d\-])/g, (match, intPart, decPart = "") => {
+    String(text).replace(/(?<![\d.-])(\d{4,})(\.\d+)?(?![\d-])/g, (match, intPart, decPart = "") => {
         const n = Number(intPart);
         if (!Number.isFinite(n)) return match;
         return `${n.toLocaleString("en-US")}${decPart}`;

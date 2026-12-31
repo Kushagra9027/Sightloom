@@ -7,7 +7,8 @@ import {
     getChatConversations,
     getDatasetProfile,
     renameChatConversation,
-    sendChatMessage
+    sendChatMessage,
+    formatApiError
 } from "../../services/api";
 import { generateDatasetAwareSuggestions } from "../../utils/suggestionGenerator";
 
@@ -207,7 +208,7 @@ export default function AskDatavynWorkspace({
             }
         } catch (err) {
             if (reqSeq === convReqSeqRef.current && String(activeDatasetIdRef.current) === String(targetDsId)) {
-                setError(err.response?.data?.detail || "Failed to load conversations for this dataset.");
+                setError(formatApiError(err, "Failed to load conversations for this dataset."));
             }
         } finally {
             if (reqSeq === convReqSeqRef.current) {
@@ -274,7 +275,7 @@ export default function AskDatavynWorkspace({
                 String(activeDatasetIdRef.current) === String(targetDsId) &&
                 String(convId) === String(activeConvIdRef.current)
             ) {
-                setError(err.response?.data?.detail || "Failed to load conversation messages.");
+                setError(formatApiError(err, "Failed to load conversation messages."));
             }
         } finally {
             if (reqSeq === msgReqSeqRef.current) {
@@ -320,7 +321,7 @@ export default function AskDatavynWorkspace({
             setActiveMsgId(null);
             setAnalyticsOpen(false);
         } catch (err) {
-            setError(err.response?.data?.detail || "Failed to create conversation.");
+            setError(formatApiError(err, "Failed to create conversation."));
         }
     };
 
@@ -336,7 +337,7 @@ export default function AskDatavynWorkspace({
                 loadConversations(true);
             }
         } catch (err) {
-            setError(err.response?.data?.detail || "Failed to delete conversation.");
+            setError(formatApiError(err, "Failed to delete conversation."));
         }
     };
 
@@ -356,7 +357,7 @@ export default function AskDatavynWorkspace({
                 setCurrentConversation((prev) => (prev ? { ...prev, title: savedTitle } : prev));
             }
         } catch (err) {
-            setError(err.response?.data?.detail || "Failed to rename conversation.");
+            setError(formatApiError(err, "Failed to rename conversation."));
         }
     };
 
@@ -485,7 +486,7 @@ export default function AskDatavynWorkspace({
             fetchAiStatus();
         } catch (err) {
             if (String(activeDatasetIdRef.current) === String(targetDsId)) {
-                setError(err.response?.data?.detail || err.message || "Failed to generate answer. Please try again.");
+                setError(formatApiError(err, "Failed to generate answer. Please try again."));
                 setLastFailedQuestion(cleanQ);
                 setMessages((prev) => prev.filter((m) => m.id !== optimisticUserMsg.id));
             }

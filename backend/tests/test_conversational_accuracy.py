@@ -665,7 +665,7 @@ def test_d4_3_3_scenario_8_analytical_query_following_platform_help(conv_db_setu
     assert len(res2.execution_result.get("formatted_insights", [])) > 0
 
 
-def test_d4_3_3_scenario_9_ambiguous_question_clarification(conv_db_setup):
+def test_d4_3_3_scenario_9_ambiguous_question_clarification(conv_db_setup, monkeypatch):
     """
     Scenario 9: Ambiguous question requiring clarification.
     - E.g. 'Tell me something interesting.'
@@ -673,6 +673,13 @@ def test_d4_3_3_scenario_9_ambiguous_question_clarification(conv_db_setup):
     - Classified as CLARIFICATION intent.
     - Returns a helpful clarifying question with confidence 1.0.
     """
+    from unittest.mock import MagicMock
+    from app.analytics.assistant import result_formatter
+
+    offline_router = MagicMock()
+    offline_router.is_globally_enabled.return_value = False
+    monkeypatch.setattr(result_formatter, "get_provider_router", lambda: offline_router)
+
     db: Session = conv_db_setup["db"]
     u1: User = conv_db_setup["u1"]
     ds1: Dataset = conv_db_setup["ds1"]

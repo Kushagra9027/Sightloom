@@ -19,6 +19,7 @@ import GlobalFilterDrawer from "./GlobalFilterDrawer";
 import CommandPalette from "./CommandPalette";
 import ShortcutSheetModal from "./ShortcutSheetModal";
 import ExplorationOverviewTab from "./ExplorationOverviewTab";
+import SectionErrorBoundary from "../common/SectionErrorBoundary";
 import HowCalculatedDrawer from "./HowCalculatedDrawer";
 import PalettePopover from "./PalettePopover";
 import ParseWarningsDrawer from "./ParseWarningsDrawer";
@@ -1054,23 +1055,25 @@ export default function ExplorationsWorkspace({
                 <div className="relative w-full">
                     {visitedTabs.has("overview") && (
                         <div className={activeTab === "overview" ? "block" : "hidden"}>
-                            <ExplorationOverviewTab
-                                datasetId={selectedId}
-                                profile={profile}
-                                advancedEda={advancedEda}
-                                insightsData={insightsData}
-                                activeFilters={combinedFilters}
-                                crossFilter={crossFilter}
-                                onCrossFilter={toggleCrossFilter}
-                                onApplyFilter={(col, val) => toggleCrossFilter(col, Array.isArray(val) ? val[0] : val, false)}
-                                onClearFilters={handleClearAllWithUndo}
-                                onFilteredRowCountChange={setFilteredRowCount}
-                                kpiOverrides={kpiOverrides}
-                                onUpdateKpiOverride={updateKpiOverride}
-                                onNavigateTab={handleTabChange}
-                                onAskFollowUp={onAskFollowUp}
-                                onNotify={showToast}
-                            />
+                            <SectionErrorBoundary label="Overview" resetKey={`overview-${selectedId}`}>
+                                <ExplorationOverviewTab
+                                    datasetId={selectedId}
+                                    profile={profile}
+                                    advancedEda={advancedEda}
+                                    insightsData={insightsData}
+                                    activeFilters={combinedFilters}
+                                    crossFilter={crossFilter}
+                                    onCrossFilter={toggleCrossFilter}
+                                    onApplyFilter={(col, val) => toggleCrossFilter(col, Array.isArray(val) ? val[0] : val, false)}
+                                    onClearFilters={handleClearAllWithUndo}
+                                    onFilteredRowCountChange={setFilteredRowCount}
+                                    kpiOverrides={kpiOverrides}
+                                    onUpdateKpiOverride={updateKpiOverride}
+                                    onNavigateTab={handleTabChange}
+                                    onAskFollowUp={onAskFollowUp}
+                                    onNotify={showToast}
+                                />
+                            </SectionErrorBoundary>
                         </div>
                     )}
 
@@ -1083,101 +1086,113 @@ export default function ExplorationsWorkspace({
                     >
                         {visitedTabs.has("profile") && (
                             <div className={activeTab === "profile" ? "block" : "hidden"}>
-                                <DataProfileTab
-                                    datasetId={selectedId}
-                                    profile={profile}
-                                    initialHighlightCol={jumpColumn}
-                                    filters={combinedFilters}
-                                    cleaningSteps={activeCleaningSteps}
-                                    filteredRowCount={filteredRowCount}
-                                    onQuickAction={handleProfileQuickAction}
-                                    onOpenCalculation={setCalcDrawerSpec}
-                                    onRefresh={onRefresh}
-                                />
+                                <SectionErrorBoundary label="Data Profile" resetKey={`profile-${selectedId}`}>
+                                    <DataProfileTab
+                                        datasetId={selectedId}
+                                        profile={profile}
+                                        initialHighlightCol={jumpColumn}
+                                        filters={combinedFilters}
+                                        cleaningSteps={activeCleaningSteps}
+                                        filteredRowCount={filteredRowCount}
+                                        onQuickAction={handleProfileQuickAction}
+                                        onOpenCalculation={setCalcDrawerSpec}
+                                        onRefresh={onRefresh}
+                                    />
+                                </SectionErrorBoundary>
                             </div>
                         )}
 
                         {visitedTabs.has("distributions") && (
                             <div className={activeTab === "distributions" ? "block" : "hidden"}>
-                                <DistributionsTab
-                                    datasetId={selectedId}
-                                    profile={profile}
-                                    advancedEda={advancedEda}
-                                    activeFilters={combinedFilters}
-                                    cleaningSteps={activeCleaningSteps}
-                                    filteredRowCount={filteredRowCount}
-                                    onApplyFilter={handleApplyTabFilter}
-                                    onOpenCalculation={setCalcDrawerSpec}
-                                    onRefresh={onRefresh}
-                                />
+                                <SectionErrorBoundary label="Distributions" resetKey={`distributions-${selectedId}`}>
+                                    <DistributionsTab
+                                        datasetId={selectedId}
+                                        profile={profile}
+                                        advancedEda={advancedEda}
+                                        activeFilters={combinedFilters}
+                                        cleaningSteps={activeCleaningSteps}
+                                        filteredRowCount={filteredRowCount}
+                                        onApplyFilter={handleApplyTabFilter}
+                                        onOpenCalculation={setCalcDrawerSpec}
+                                        onRefresh={onRefresh}
+                                    />
+                                </SectionErrorBoundary>
                             </div>
                         )}
 
                         {visitedTabs.has("relationships") && (
                             <div className={activeTab === "relationships" ? "block" : "hidden"}>
-                                <RelationshipsTab
-                                    datasetId={selectedId}
-                                    profile={profile}
-                                    advancedEda={advancedEda}
-                                    activeFilters={combinedFilters}
-                                    cleaningSteps={activeCleaningSteps}
-                                    filteredRowCount={filteredRowCount}
-                                    onApplyFilter={handleApplyTabFilter}
-                                    onNavigateTab={handleTabChange}
-                                    onOpenCalculation={setCalcDrawerSpec}
-                                />
+                                <SectionErrorBoundary label="Relationships" resetKey={`relationships-${selectedId}`}>
+                                    <RelationshipsTab
+                                        datasetId={selectedId}
+                                        profile={profile}
+                                        advancedEda={advancedEda}
+                                        activeFilters={combinedFilters}
+                                        cleaningSteps={activeCleaningSteps}
+                                        filteredRowCount={filteredRowCount}
+                                        onApplyFilter={handleApplyTabFilter}
+                                        onNavigateTab={handleTabChange}
+                                        onOpenCalculation={setCalcDrawerSpec}
+                                    />
+                                </SectionErrorBoundary>
                             </div>
                         )}
 
                         {visitedTabs.has("trends") && (
                             <div className={activeTab === "trends" ? "block" : "hidden"}>
-                                <TrendsTab
-                                    datasetId={selectedId}
-                                    profile={profile}
-                                    activeFilters={combinedFilters}
-                                    cleaningSteps={activeCleaningSteps}
-                                    filteredRowCount={filteredRowCount}
-                                    onApplyFilter={handleApplyTabFilter}
-                                    onRefresh={onRefresh}
-                                    onNavigateTab={handleTabChange}
-                                    onOpenCalculation={setCalcDrawerSpec}
-                                />
+                                <SectionErrorBoundary label="Trends" resetKey={`trends-${selectedId}`}>
+                                    <TrendsTab
+                                        datasetId={selectedId}
+                                        profile={profile}
+                                        activeFilters={combinedFilters}
+                                        cleaningSteps={activeCleaningSteps}
+                                        filteredRowCount={filteredRowCount}
+                                        onApplyFilter={handleApplyTabFilter}
+                                        onRefresh={onRefresh}
+                                        onNavigateTab={handleTabChange}
+                                        onOpenCalculation={setCalcDrawerSpec}
+                                    />
+                                </SectionErrorBoundary>
                             </div>
                         )}
 
                         {visitedTabs.has("comparisons") && (
                             <div className={activeTab === "comparisons" ? "block" : "hidden"}>
-                                <ComparisonsTab
-                                    datasetId={selectedId}
-                                    profile={profile}
-                                    activeFilters={combinedFilters}
-                                    cleaningSteps={activeCleaningSteps}
-                                    filteredRowCount={filteredRowCount}
-                                    onApplyFilter={handleApplyTabFilter}
-                                    onNavigateTab={handleTabChange}
-                                    onOpenCalculation={setCalcDrawerSpec}
-                                />
+                                <SectionErrorBoundary label="Comparisons" resetKey={`comparisons-${selectedId}`}>
+                                    <ComparisonsTab
+                                        datasetId={selectedId}
+                                        profile={profile}
+                                        activeFilters={combinedFilters}
+                                        cleaningSteps={activeCleaningSteps}
+                                        filteredRowCount={filteredRowCount}
+                                        onApplyFilter={handleApplyTabFilter}
+                                        onNavigateTab={handleTabChange}
+                                        onOpenCalculation={setCalcDrawerSpec}
+                                    />
+                                </SectionErrorBoundary>
                             </div>
                         )}
 
                         {visitedTabs.has("quality") && (
                             <div className={activeTab === "quality" ? "block" : "hidden"}>
-                                <DataQualityTab
-                                    profile={profile}
-                                    advancedEda={advancedEda}
-                                    cleaningSteps={cleaningSteps}
-                                    onAddCleaningStep={(step) => {
-                                        addCleaningStep(step);
-                                        showToast(`Added cleaning step: ${step.label}`, "success");
-                                    }}
-                                    onToggleCleaningStep={toggleCleaningStep}
-                                    onRemoveCleaningStep={removeCleaningStep}
-                                    onUndoCleaning={undoCleaning}
-                                    onRedoCleaning={redoCleaning}
-                                    canUndoCleaning={canUndoCleaning}
-                                    canRedoCleaning={canRedoCleaning}
-                                    filteredRowCount={filteredRowCount}
-                                />
+                                <SectionErrorBoundary label="Data Quality" resetKey={`quality-${selectedId}`}>
+                                    <DataQualityTab
+                                        profile={profile}
+                                        advancedEda={advancedEda}
+                                        cleaningSteps={cleaningSteps}
+                                        onAddCleaningStep={(step) => {
+                                            addCleaningStep(step);
+                                            showToast(`Added cleaning step: ${step.label}`, "success");
+                                        }}
+                                        onToggleCleaningStep={toggleCleaningStep}
+                                        onRemoveCleaningStep={removeCleaningStep}
+                                        onUndoCleaning={undoCleaning}
+                                        onRedoCleaning={redoCleaning}
+                                        canUndoCleaning={canUndoCleaning}
+                                        canRedoCleaning={canRedoCleaning}
+                                        filteredRowCount={filteredRowCount}
+                                    />
+                                </SectionErrorBoundary>
                             </div>
                         )}
                     </Suspense>

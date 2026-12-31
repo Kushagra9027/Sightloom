@@ -1,7 +1,8 @@
 import { useState, useEffect, useCallback, useRef } from "react";
 import {
     getDatasetUniversalIntelligence,
-    regenerateDatasetIntelligence
+    regenerateDatasetIntelligence,
+    formatApiError
 } from "../services/api";
 
 /**
@@ -50,7 +51,7 @@ export function useDatasetIntelligence(datasetId, { enabled = true, filters = nu
         } catch (err) {
             if (err?.name === "AbortError" || err?.code === "ERR_CANCELED" || ctrl.signal.aborted) return;
             if (String(activeDatasetRef.current) === String(targetDsId)) {
-                setError(err?.response?.data?.detail || "Unable to load dataset intelligence.");
+                setError(formatApiError(err, "Unable to load dataset intelligence."));
             }
         } finally {
             if (!ctrl.signal.aborted && String(activeDatasetRef.current) === String(targetDsId)) {
@@ -78,7 +79,7 @@ export function useDatasetIntelligence(datasetId, { enabled = true, filters = nu
             return payload;
         } catch (err) {
             if (String(activeDatasetRef.current) === String(targetDsId)) {
-                const msg = err?.response?.data?.detail || "Regeneration failed. Previous insights preserved.";
+                const msg = formatApiError(err, "Regeneration failed. Previous insights preserved.");
                 setError(msg);
             }
             return null;
