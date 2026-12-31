@@ -64,7 +64,7 @@ services:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-sightloom}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}@postgres:5432/${POSTGRES_DB:-sightloom_db}
       SECRET_KEY: ${SECRET_KEY:?SECRET_KEY must be set in .env (min 32 chars)}
       ARTIFACT_SIGNING_KEY: ${ARTIFACT_SIGNING_KEY:-}
-      STORAGE_LOCAL_ROOT: /app/storage/datasets
+      STORAGE_DIR: /app/storage/datasets
       CORS_ORIGINS: ${CORS_ORIGINS:-["http://localhost"]}
       TRUSTED_PROXY_IPS: ${TRUSTED_PROXY_IPS:-[]}
       GEMINI_API_KEY: ${GEMINI_API_KEY:-}
@@ -113,7 +113,7 @@ services:
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-sightloom}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}@postgres:5432/${POSTGRES_DB:-sightloom_db}
       SECRET_KEY: ${SECRET_KEY:?SECRET_KEY must be set in .env (min 32 chars)}
       ARTIFACT_SIGNING_KEY: ${ARTIFACT_SIGNING_KEY:-}
-      STORAGE_LOCAL_ROOT: /app/storage/datasets
+      STORAGE_DIR: /app/storage/datasets
     volumes:
       - dataset_storage:/app/storage
     networks:
