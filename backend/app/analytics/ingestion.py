@@ -595,6 +595,55 @@ def _read_excel_robust(
 # UNIFIED INGESTION ENTRY POINT
 # =============================================================================
 
+_CURRENCY_NUM_STRIP_RE = re.compile(r"[₹$€£¥,\s]")
+_LEADING_ZERO_ID_RE = re.compile(r"^0\d+$")
+_ACCOUNTING_NEG_RE = re.compile(r"^\(([^()]+)\)$")
+
+
+def _coerce_formatted_numeric_columns(df: pd.DataFrame) -> pd.DataFrame:
+    """Safely parses currency ($/₹/€/£/¥), US/Indian comma grouping (1,200 / 1,00,000),
+    and accounting negatives ((450) -> -450) while preserving leading-zero IDs (000123).
+    """
+    missing_tokens = {"", "na", "n/a", "null", "none", "nan", "-", "--", "n.a."}
+    for col in df.columns:
+        if df[col].dtype != object and not pd.api.types.is_string_dtype(df[col]):
+            continue
+        non_null = df[col].dropna().astype(str).str.strip()
+        non_missing = non_null[~non_null.str.lower().isin(missing_tokens)]
+        if len(non_missing) == 0:
+            continue
+
+        # Never corrupt leading-zero identifier columns like '000123'
+        sample_vals = non_missing.head(200)
+        if sample_vals.apply(lambda v: bool(_LEADING_ZERO_ID_RE.match(v))).any():
+            continue
+
+        def _clean_num(val: str) -> Optional[str]:
+            s = str(val).strip()
+            if s.lower() in missing_tokens:
+                return None
+            neg = False
+            m_neg = _ACCOUNTING_NEG_RE.match(s)
+            if m_neg:
+                neg = True
+                s = m_neg.group(1).strip()
+            s = _CURRENCY_NUM_STRIP_RE.sub("", s)
+            if not s:
+                return None
+            if neg and not s.startswith("-"):
+                s = f"-{s}"
+            return s
+
+        cleaned = df[col].map(lambda v: None if pd.isna(v) else _clean_num(str(v)))
+        parsed = pd.to_numeric(cleaned, errors="coerce")
+        valid_parsed = int(parsed.notna().sum())
+        if valid_parsed / len(non_missing) >= 0.75:
+            had_formatting = sample_vals.str.contains(r"[₹$€£¥,()]", regex=True).any()
+            if had_formatting or valid_parsed == len(non_missing):
+                df[col] = parsed
+    return df
+
+
 def ingest_dataset_file(
     path: Path,
     ext: str,
@@ -686,4 +735,5 @@ def ingest_dataset_file(
     else:
         raise ValueError(f"Unsupported dataset format: .{ext}")
 
+    df = _coerce_formatted_numeric_columns(df)
     return df, meta
