@@ -253,15 +253,15 @@ def classify_user_intent(
     # Explicit analytical verbs / operations (including common typos & conversational follow-ups)
     analytical_keywords = [
         # Aggregations / Descriptive
-        r"\b(average|avg|mean|sum|total|median|min|minimum|max|maximum|count|std|standard deviation|variance|performance|compare|comparison)\b",
-        r"\b(revenu\w*|sales|amount|order\s+val\w*|order\s+vla\w*|aov|profit\w*|margin\w*|roi|rate|percentage|pct)\b",
+        r"\b(average|avg|mean|sum|total|median|min|minimum|max|maximum|count|how many|std|standard deviation|variance|performance|compare|comparison)\b",
+        r"\b(revenu\w*|sales|amount|units?|sold|sell|order\s+val\w*|order\s+vla\w*|aov|profit\w*|margin\w*|roi|rate|percentage|pct)\b",
         # Distributions & Outliers
         r"\b(outlier|outliers|anomal\w*|distribution|quantile|quantiles|percentile|percentiles|iqr|histogram)\b",
         # Relationships
-        r"\b(correlat\w*|relationship|association|co-vari\w*)\b",
+        r"\b(correlat\w*|relationship|association|co-vari\w*|affect\w*|impact\w*|influence\w*)\b",
         # Rankings & Observations
-        r"\b(top|highest|peak|bottom|lowest|least|best|worst|leading|most|returned|return|churn|converted)\b",
-        r"\b(observations?|values?|records?|rows?|drivers?|cases?|instances?)\b",
+        r"\b(top|highest|peak|bottom|lowest|least|best|worst|leading|most|slowest|fastest|longest|shortest|declin\w*|falling|dropping|returned|return|churn|converted)\b",
+        r"\b(observations?|values?|records?|rows?|orders?|customers?|drivers?|cases?|instances?)\b",
         # Thresholds & Filters
         r"\b(greater than|less than|exceeds?|more than|above|below|threshold|between)\b",
         r"\b(filter|where|condition)\b",

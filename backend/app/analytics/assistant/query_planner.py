@@ -13,6 +13,7 @@ from app.schemas.chat import (
     FilterOperator,
     QueryFilter,
     StructuredQueryPlan,
+    TimeGranularity,
     UserIntent,
 )
 from app.services.ai.provider_router import get_provider_router, sanitize_provider_message
@@ -132,6 +133,22 @@ def _extract_date_filters(q_lower: str, date_cols: List[str]) -> Tuple[List[Quer
         return [
             QueryFilter(column=t_col, operator=FilterOperator.GTE, value=range_match.group(1)),
             QueryFilter(column=t_col, operator=FilterOperator.LTE, value=range_match.group(2)),
+        ], None
+
+    # Quarter filter: "in Q1 2026", "for Q4 2025"
+    q_match = re.search(r"\b(?:in|for|during|of)?\s*q([1-4])\s*(\d{4})\b", q_lower)
+    if q_match:
+        if not date_cols:
+            return [], "A quarter filter was requested, but this dataset has no detected date column."
+        q_num = int(q_match.group(1))
+        year_num = int(q_match.group(2))
+        start_m = (q_num - 1) * 3 + 1
+        end_m = start_m + 2
+        last_day = calendar.monthrange(year_num, end_m)[1]
+        t_col = find_matching_column(date_cols, q_lower) or date_cols[0]
+        return [
+            QueryFilter(column=t_col, operator=FilterOperator.GTE, value=f"{year_num:04d}-{start_m:02d}-01"),
+            QueryFilter(column=t_col, operator=FilterOperator.LTE, value=f"{year_num:04d}-{end_m:02d}-{last_day:02d}"),
         ], None
 
     month_pattern = "|".join(_MONTH_MAP.keys())
@@ -286,6 +303,9 @@ def _extract_value_filters(
             val = tv.get("value") if isinstance(tv, dict) else tv
             if val is not None and str(val).strip():
                 candidates.append(str(val).strip())
+        for sv in col_meta.get("_local_distinct_values") or []:
+            if sv and str(sv).strip():
+                candidates.append(str(sv).strip())
         for sv in col_meta.get("sample_values") or []:
             if sv is not None and str(sv).strip():
                 candidates.append(str(sv).strip())
@@ -303,7 +323,10 @@ _ANALYTICAL_VOCAB = {
     "average", "mean", "median", "total", "sum", "count", "value", "order",
     "orders", "revenue", "sales", "amount", "region", "category", "month",
     "quarter", "year", "week", "daily", "monthly", "yearly", "highest", "lowest",
-    "best", "worst", "returned", "return", "churn", "rate", "discount",
+    "best", "worst", "slowest", "fastest", "longest", "shortest",
+    "declining", "falling", "dropping", "shrinking",
+    "units", "unit", "sold", "sell", "customers", "customer", "affect", "impact",
+    "returned", "return", "churn", "rate", "discount", "discounts",
     "delivery", "rating", "quantity", "price", "profit", "margin", "correlation",
     "compare", "breakdown", "outliers", "missing", "duplicates", "summary",
 }
@@ -455,7 +478,7 @@ def _resolve_followup_question(
                     return prev
         return None
 
-    swap_match = re.match(r"^(?:and\s+(?:for|in|about)|what\s+about|how\s+about)\s+(?:the\s+)?(.+)$", q_clean)
+    swap_match = re.match(r"^(?:and\s+(?:only\s+)?(?:for|in|about)|what\s+about|how\s+about)\s+(?:the\s+)?(.+)$", q_clean)
     if swap_match:
         new_val = swap_match.group(1).strip()
         for msg in reversed(recent_messages):
@@ -521,6 +544,34 @@ def generate_heuristic_plan(
     raw_cols = schema_info.get("columns", [])
     cols = [c["name"] if isinstance(c, dict) else str(c) for c in raw_cols]
 
+    # 0d-2. Refuse future-year forecast questions ('what will revenue be in 2030?')
+    max_data_year = None
+    for col_meta in raw_cols:
+        if isinstance(col_meta, dict) and col_meta.get("max_date"):
+            try:
+                yr = int(str(col_meta["max_date"])[:4])
+                if max_data_year is None or yr > max_data_year:
+                    max_data_year = yr
+            except ValueError:
+                pass
+    yr_future_hits = [int(y) for y in re.findall(r"\b(20\d{2})\b", q_lower)]
+    if (
+        re.search(r"\b(what will|will .+ be|projected?|projection|forecast|predict)\b", q_lower)
+        or (max_data_year is not None and any(y > max_data_year for y in yr_future_hits))
+    ):
+        if max_data_year is None or any(y > max_data_year for y in yr_future_hits):
+            return StructuredQueryPlan(
+                operation=AnalyticalOperation.UNSUPPORTED,
+                intent=UserIntent.UNSUPPORTED,
+                clarification_message=(
+                    f"I can't forecast future values beyond the dataset's latest date ({max_data_year}). "
+                    "Use Predictive Studio's Time Series Forecasting to explore historical projections with confidence bands."
+                    if max_data_year else
+                    "Forward predictive forecasting is not computed in chat. Use Predictive Studio to build a model."
+                ),
+                unsupported_reason="Requested year is beyond the dataset's date range.",
+                confidence=0.98,
+            )
     # 0d. Refuse clearly when user asks for profit/margin/ROI without matching or cost columns
     if re.search(r"\b(profit|profits|net income|gross margin|profit margin|roi)\b", q_lower):
         cols_lower = {c.lower() for c in cols}
@@ -587,20 +638,208 @@ def generate_heuristic_plan(
     ctx_num = next((c for c in recent_cols if c in num_cols), None)
     ctx_cat = next((c for c in recent_cols if c in cat_cols), None)
 
-    # 0e. Boolean rate-by-group questions (e.g. 'Which category is returned most?', 'highest churn rate by region')
+    # 0e-0. Synonym map for universal business vocabulary -> schema column matching
+    def _find_metric_with_synonyms(text: str) -> Optional[str]:
+        t = text.lower()
+        # Units / items sold -> additive quantity column (check BEFORE token overlap so 'units' never hits 'unit_price'!)
+        if re.search(r"\b(units?|qty|items?\s+sold)\b", t) and not re.search(r"\bprice\b", t):
+            for c in num_cols:
+                if re.search(r"(qty|quantity|units_sold|units$|items?)", c, re.I) and "price" not in c.lower():
+                    return c
+        # Direct column name match
+        hit = find_matching_column(num_cols, t)
+        if hit:
+            return hit
+        # Delivery time / shipping duration -> duration column
+        if re.search(r"\b(delivery\s+time|delivery|shipping\s+time|lead\s+time|slowest|fastest)\b", t):
+            for c in num_cols:
+                if re.search(r"(delivery|ship|lead|transit|duration|days)", c, re.I):
+                    return c
+        # Earns / revenue / sales -> primary money column
+        if re.search(r"\b(earns?|earning|makes?|revenue|sales|turnover|income)\b", t):
+            return default_num
+        # Discount(s) -> discount/markdown column
+        if re.search(r"\b(discounts?|markdowns?|rebates?)\b", t):
+            for c in num_cols:
+                if re.search(r"(discount|markdown|rebate|promo)", c, re.I):
+                    return c
+        return None
+
+    def _extract_numeric_threshold_filters(text: str) -> List[QueryFilter]:
+        t = text.lower()
+        out: List[QueryFilter] = []
+        # Match "<metric> of X% or more", "<metric> >= X", "at least X <metric>", "<metric> over/above/below X"
+        patterns = [
+            (r"\b([a-z][a-z_\s]{2,24}?)\s+of\s+(-?\d+(?:\.\d+)?)\s*%?\s*(?:or\s+more|and\s+above|or\s+higher|or\s+greater|\+)", FilterOperator.GTE),
+            (r"\b([a-z][a-z_\s]{2,24}?)\s+of\s+(-?\d+(?:\.\d+)?)\s*%?\s*(?:or\s+less|and\s+below|or\s+lower)", FilterOperator.LTE),
+            (r"\b([a-z][a-z_\s]{2,24}?)\s*(>=|=>)\s*(-?\d+(?:\.\d+)?)\s*%?", FilterOperator.GTE),
+            (r"\b([a-z][a-z_\s]{2,24}?)\s*(<=|=<)\s*(-?\d+(?:\.\d+)?)\s*%?", FilterOperator.LTE),
+            (r"\b([a-z][a-z_\s]{2,24}?)\s*(?:above|over|greater than|more than|>)\s*(-?\d+(?:\.\d+)?)\s*%?", FilterOperator.GT),
+            (r"\b([a-z][a-z_\s]{2,24}?)\s*(?:below|under|less than|<)\s*(-?\d+(?:\.\d+)?)\s*%?", FilterOperator.LT),
+        ]
+        for pat, op in patterns:
+            for m in re.finditer(pat, t):
+                phrase = m.group(1)
+                raw_num = m.group(m.lastindex)
+                col = _find_metric_with_synonyms(phrase)
+                if col:
+                    val: Any = int(raw_num) if "." not in raw_num else float(raw_num)
+                    out.append(QueryFilter(column=col, operator=op, value=val))
+        return out
+
+    # 0e-1. "How many units did we sell?" -> SUM of quantity column (NOT row count!)
+    if re.search(r"\bhow many\s+(?:total\s+)?(units?|items?)\b", q_lower):
+        qty_col = _find_metric_with_synonyms("units")
+        if qty_col:
+            date_f, _ = _extract_date_filters(q_lower, date_cols)
+            return StructuredQueryPlan(
+                operation=AnalyticalOperation.SUM,
+                target_column=qty_col,
+                filters=date_f + _extract_value_filters(cleaned, schema_info),
+                confidence=0.95,
+            )
+
+    # 0e-2. Multi-condition "How many ..." count (categorical/boolean/numeric threshold filters)
+    if re.search(r"\bhow many\b", q_lower):
+        bool_col_hit = _find_boolean_rate_column(q_lower, schema_info)
+        val_f = _extract_value_filters(cleaned, schema_info)
+        num_f = _extract_numeric_threshold_filters(cleaned)
+        date_f, _ = _extract_date_filters(q_lower, date_cols)
+        # If question specifies a boolean flag like "returned orders" without already filtering it
+        if bool_col_hit and not any(f.column == bool_col_hit for f in val_f):
+            # Look up the column's actual truthy literal (e.g. "Yes", "True", "1")
+            b_meta = next((c for c in raw_cols if isinstance(c, dict) and c.get("name") == bool_col_hit), {})
+            b_vals = b_meta.get("_local_distinct_values") or b_meta.get("sample_values") or ["Yes"]
+            truthy = next((v for v in b_vals if str(v).strip().lower() in ("yes", "y", "true", "t", "1")), b_vals[0])
+            val_f.append(QueryFilter(column=bool_col_hit, operator=FilterOperator.EQ, value=truthy))
+        all_count_filters = date_f + val_f + num_f
+        if all_count_filters:
+            return StructuredQueryPlan(
+                operation=AnalyticalOperation.COUNT,
+                filters=all_count_filters,
+                confidence=0.94,
+            )
+
+    # 0e-3. Period-over-period comparisons ("Compare 2026 with 2025", "How did November 2026 compare with October 2026?")
+    if date_cols and default_num:
+        month_pat = "|".join(_MONTH_MAP.keys())
+        my_pairs = re.findall(rf"\b({month_pat})\s+(20\d{{2}})\b", q_lower)
+        yr_pairs = re.findall(r"\b(19\d{2}|20\d{2})\b", q_lower)
+        if len(my_pairs) >= 2 and re.search(r"\b(compare|vs\.?|versus|against|change|difference)\b", q_lower):
+            return StructuredQueryPlan(
+                operation=AnalyticalOperation.PERIOD_OVER_PERIOD,
+                target_column=default_num,
+                time_column=date_cols[0],
+                time_granularity=TimeGranularity.MONTH,
+                aggregation=AggregationFunction.SUM,
+                comparison_columns=[f"{my_pairs[0][1]}-{_MONTH_MAP[my_pairs[0][0]]:02d}", f"{my_pairs[1][1]}-{_MONTH_MAP[my_pairs[1][0]]:02d}"],
+                confidence=0.96,
+            )
+        if len(yr_pairs) >= 2 and re.search(r"\b(compare|vs\.?|versus|against|change|difference)\b", q_lower):
+            return StructuredQueryPlan(
+                operation=AnalyticalOperation.PERIOD_OVER_PERIOD,
+                target_column=default_num,
+                time_column=date_cols[0],
+                time_granularity=TimeGranularity.YEAR,
+                aggregation=AggregationFunction.SUM,
+                comparison_columns=[yr_pairs[0], yr_pairs[1]],
+                confidence=0.96,
+            )
+
+    # 0e-4. "Which <category> is declining/falling/dropping?" -> YoY change per segment
+    if date_cols and default_num and re.search(r"\b(declin\w*|falling|dropping|shrinking|down most|biggest drop)\b", q_lower):
+        seg_col = find_matching_column(cat_cols, q_lower) or (cat_cols[0] if cat_cols else None)
+        if seg_col:
+            return StructuredQueryPlan(
+                operation=AnalyticalOperation.PERIOD_OVER_PERIOD,
+                target_column=default_num,
+                time_column=date_cols[0],
+                group_by=[seg_col],
+                time_granularity=TimeGranularity.YEAR,
+                aggregation=AggregationFunction.SUM,
+                sort_order="asc",
+                confidence=0.95,
+            )
+
+    # 0e-5. "Do X affect Y?" / "Does X affect Y?" -> numeric-boolean rate breakdown OR Pearson correlation
+    affect_match = re.search(r"\b(?:do|does)\s+([a-z0-9_\s]+?)\s+(?:affect|impact|drive|influence|correlate with|change)\s+([a-z0-9_\s?]+)", q_lower)
+    if affect_match:
+        lhs_text, rhs_text = affect_match.group(1), affect_match.group(2)
+        lhs_num = _find_metric_with_synonyms(lhs_text)
+        rhs_bool = _find_boolean_rate_column(rhs_text, schema_info)
+        rhs_num = _find_metric_with_synonyms(rhs_text)
+        if lhs_num and rhs_bool:
+            return StructuredQueryPlan(
+                operation=AnalyticalOperation.GROUP_BY_AGGREGATION,
+                target_column=rhs_bool,
+                group_by=[lhs_num],
+                aggregation=AggregationFunction.MEAN,
+                sort_order="asc",
+                limit=20,
+                confidence=0.95,
+            )
+        if lhs_num and rhs_num and lhs_num != rhs_num:
+            return StructuredQueryPlan(
+                operation=AnalyticalOperation.CORRELATION,
+                target_column=rhs_num,
+                comparison_columns=[lhs_num],
+                confidence=0.95,
+            )
+
+    # 0e-6. Boolean rate questions (overall vs grouped!)
     bool_rate_col = _find_boolean_rate_column(q_lower, schema_info)
     if bool_rate_col and re.search(r"\b(most|highest|lowest|least|rate|percent|percentage|pct|by|which|top|bottom|worst|best)\b", q_lower):
-        group_col = find_matching_column([c for c in cat_cols if c != bool_rate_col], q_lower) or ctx_cat or (cat_cols[0] if cat_cols else None)
-        if group_col:
+        has_group_intent = bool(re.search(r"\b(which|by|per|across|most|highest|lowest|least|top|bottom|worst|best)\b", q_lower))
+        explicit_group_col = find_matching_column([c for c in cat_cols if c != bool_rate_col], q_lower)
+        if has_group_intent and (explicit_group_col or not re.search(r"\bwhat is\b", q_lower)):
+            group_col = explicit_group_col or ctx_cat or (cat_cols[0] if cat_cols else None)
+            if group_col:
+                return StructuredQueryPlan(
+                    operation=AnalyticalOperation.HIGHEST_LOWEST_GROUPS,
+                    target_column=bool_rate_col,
+                    group_by=[group_col],
+                    aggregation=AggregationFunction.MEAN,
+                    sort_order="asc" if re.search(r"\b(lowest|least)\b", q_lower) else "desc",
+                    limit=10,
+                    filters=_extract_value_filters(cleaned, schema_info),
+                    confidence=0.95,
+                )
+        # Overall rate across the dataset (or filtered subset)
+        return StructuredQueryPlan(
+            operation=AnalyticalOperation.MEAN,
+            target_column=bool_rate_col,
+            filters=_extract_value_filters(cleaned, schema_info),
+            confidence=0.95,
+        )
+
+    # 0e-7. Slowest/fastest delivery or non-additive duration rankings -> MEAN (never SUM!)
+    if re.search(r"\b(slowest|fastest|longest|shortest)\b", q_lower):
+        dur_col = _find_metric_with_synonyms(q_lower)
+        grp_col = find_matching_column(cat_cols, q_lower) or (cat_cols[0] if cat_cols else None)
+        if dur_col and grp_col:
+            is_slow = bool(re.search(r"\b(slowest|longest)\b", q_lower))
             return StructuredQueryPlan(
                 operation=AnalyticalOperation.HIGHEST_LOWEST_GROUPS,
-                target_column=bool_rate_col,
-                group_by=[group_col],
+                target_column=dur_col,
+                group_by=[grp_col],
                 aggregation=AggregationFunction.MEAN,
-                sort_order="asc" if re.search(r"\b(lowest|least)\b", q_lower) else "desc",
+                sort_order="desc" if is_slow else "asc",
                 limit=10,
                 filters=_extract_value_filters(cleaned, schema_info),
                 confidence=0.95,
+            )
+
+    # 0e-8. Quarter/date direct metric lookup ("Revenue in Q1 2026")
+    direct_date_f, _ = _extract_date_filters(q_lower, date_cols)
+    if direct_date_f and not re.search(r"\b(compare|vs\.?|trend|monthly|which month|worst|best|highest|lowest|top|bottom)\b", q_lower):
+        metric_hit = _find_metric_with_synonyms(q_lower) or default_num
+        if metric_hit:
+            is_avg_q = bool(re.search(r"\b(average|mean|avg)\b", q_lower))
+            return StructuredQueryPlan(
+                operation=AnalyticalOperation.MEAN if is_avg_q else AnalyticalOperation.SUM,
+                target_column=metric_hit,
+                filters=direct_date_f + _extract_value_filters(cleaned, schema_info),
+                confidence=0.94,
             )
 
     # 0f. Explicit 'average order value' / AOV -> mean of primary additive money measure (never quantity!)
@@ -627,6 +866,16 @@ def generate_heuristic_plan(
         r"|(overall\s+(?:status|health|performance))",
         q_lower,
     ):
+        if date_cols and default_num:
+            return StructuredQueryPlan(
+                operation=AnalyticalOperation.TREND_SUMMARY,
+                target_column=default_num,
+                time_column=date_cols[0],
+                group_by=[cat_cols[0]] if cat_cols else None,
+                time_granularity=TimeGranularity.MONTH,
+                aggregation=AggregationFunction.SUM,
+                confidence=0.9,
+            )
         if default_num and cat_cols:
             return StructuredQueryPlan(
                 operation=AnalyticalOperation.HIGHEST_LOWEST_GROUPS,

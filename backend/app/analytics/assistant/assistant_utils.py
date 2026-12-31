@@ -102,9 +102,9 @@ def extract_compact_dataset_schema(df: pd.DataFrame) -> Dict[str, Any]:
                 except Exception:
                     pass
 
-        elif semantic_type in ("categorical", "boolean"):
+        elif semantic_type in ("categorical", "boolean", "identifier"):
             if not is_id and not is_sensitive_column_name(col_str):
-                # Provide at most 5 sanitized representative category values for non-sensitive columns
+                # Provide at most 5 sanitized representative category values for LLM prompts
                 sample_cats = series.dropna().unique()[:5]
                 clean_samples = [
                     sanitize_untrusted_text(str(val), max_length=40)
@@ -112,6 +112,13 @@ def extract_compact_dataset_schema(df: pd.DataFrame) -> Dict[str, Any]:
                     if str(val).strip()
                 ]
                 info["sample_values"] = clean_samples
+            # Attach local-only exact value lookup for deterministic filter matching (never sent to LLM)
+            if not is_sensitive_column_name(col_str) and 0 < unique_count <= 250:
+                info["_local_distinct_values"] = [
+                    str(val).strip()
+                    for val in series.dropna().unique()[:250]
+                    if str(val).strip()
+                ]
 
         elif semantic_type in ("datetime", "temporal"):
             try:

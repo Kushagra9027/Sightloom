@@ -200,7 +200,22 @@ def execute_query_plan(df: pd.DataFrame, plan: StructuredQueryPlan) -> Execution
         series = pd.to_numeric(working_df[target_col], errors="coerce").dropna()
         series = series[~np.isinf(series)]
 
-        if len(series) == 0:
+        # Overall boolean / Yes-No rate (e.g. "What is the return rate?")
+        bool_overall = _series_to_binary_flag(working_df[target_col]) if (len(series) == 0 and target_col in working_df.columns) else None
+        if op == AnalyticalOperation.MEAN and bool_overall is not None and bool_overall.notna().sum() > 0:
+            yes_cnt = int(bool_overall.sum())
+            tot_cnt = int(bool_overall.notna().sum())
+            rate_pct = round((yes_cnt / tot_cnt) * 100.0, 1)
+            summary_metric = rate_pct
+            metric_name = f"{target_col}_rate_pct"
+            data_points = [
+                {"status": "Yes", "count": yes_cnt, "share_pct": rate_pct, "value": rate_pct},
+                {"status": "No", "count": tot_cnt - yes_cnt, "share_pct": round(100.0 - rate_pct, 1), "value": round(100.0 - rate_pct, 1)},
+            ]
+            formatted_insights.append(
+                f"The overall '{target_col}' rate is {rate_pct:.1f}% ({yes_cnt:,} of {tot_cnt:,} records)."
+            )
+        elif len(series) == 0:
             summary_metric = None
             metric_name = f"{op.value}_{target_col}"
             formatted_insights.append(f"No valid numerical values found in '{target_col}'.")
@@ -423,8 +438,15 @@ def execute_query_plan(df: pd.DataFrame, plan: StructuredQueryPlan) -> Execution
             agg_df["rate_pct"] = (agg_df["rate"] * 100.0).round(1)
             metric_col_name = f"{target_col}_rate_pct"
             agg_df = agg_df.rename(columns={"rate_pct": metric_col_name})
-            ascending = (plan.sort_order == "asc")
-            agg_df = agg_df.sort_values(by=metric_col_name, ascending=ascending)
+            # If grouping by a numeric tier column (e.g. discount_pct), sort by tier ascending so progression is clear
+            if len(group_cols) == 1 and pd.api.types.is_numeric_dtype(working_df[group_cols[0]]):
+                agg_df = agg_df.sort_values(by=group_cols[0], ascending=True)
+                ascending = True
+                is_numeric_tier_rate = True
+            else:
+                ascending = (plan.sort_order == "asc")
+                agg_df = agg_df.sort_values(by=metric_col_name, ascending=ascending)
+                is_numeric_tier_rate = False
             top_slice = agg_df.head(limit)
 
             for _, row in top_slice.iterrows():
@@ -437,14 +459,23 @@ def execute_query_plan(df: pd.DataFrame, plan: StructuredQueryPlan) -> Execution
 
             metric_name = metric_col_name
             if data_points:
-                top = data_points[0]
-                summary_metric = top[metric_col_name]
-                top_group_str = " / ".join([f"{g}={top[g]}" for g in group_cols])
-                order_label = "lowest" if ascending else "highest"
-                formatted_insights.append(
-                    f"{top_group_str} has the {order_label} '{target_col}' rate at {top[metric_col_name]:.1f}% "
-                    f"({top['matched_rows']:,} of {top['total_rows']:,} rows)."
-                )
+                if is_numeric_tier_rate and len(data_points) >= 2:
+                    pairs = [f"{dp[group_cols[0]]}: {dp[metric_col_name]:.1f}%" for dp in data_points]
+                    lo_dp, hi_dp = min(data_points, key=lambda d: d[metric_col_name]), max(data_points, key=lambda d: d[metric_col_name])
+                    summary_metric = hi_dp[metric_col_name]
+                    formatted_insights.append(
+                        f"'{target_col}' rate varies sharply across '{group_cols[0]}': {', '.join(pairs)} "
+                        f"(from {lo_dp[metric_col_name]:.1f}% at {lo_dp[group_cols[0]]} to {hi_dp[metric_col_name]:.1f}% at {hi_dp[group_cols[0]]})."
+                    )
+                else:
+                    top = data_points[0]
+                    summary_metric = top[metric_col_name]
+                    top_group_str = " / ".join([f"{g}={top[g]}" for g in group_cols])
+                    order_label = "lowest" if ascending else "highest"
+                    formatted_insights.append(
+                        f"{top_group_str} has the {order_label} '{target_col}' rate at {top[metric_col_name]:.1f}% "
+                        f"({top['matched_rows']:,} of {top['total_rows']:,} rows)."
+                    )
         else:
             grouped = working_df.groupby(group_cols, as_index=False, dropna=False)
 
@@ -599,13 +630,19 @@ def execute_query_plan(df: pd.DataFrame, plan: StructuredQueryPlan) -> Execution
                     elif abs(r_val) >= 0.2:
                         qual = "Weak"
                     else:
-                        qual = "Very weak"
+                        qual = "Very weak (no meaningful link)"
 
+                    summary_metric = round(r_val, 3)
                     dir_str = "positive" if r_val > 0 else ("negative" if r_val < 0 else "neutral")
-                    formatted_insights.append(
-                        f"{qual} {dir_str} statistical association between '{primary_col}' and '{other}' "
-                        f"(r = {r_val}, sample size: {n_val:,} observations)."
-                    )
+                    if abs(r_val) < 0.1:
+                        formatted_insights.append(
+                            f"No meaningful link between '{primary_col}' and '{other}' (r = {r_val}, sample size: {n_val:,} observations)."
+                        )
+                    else:
+                        formatted_insights.append(
+                            f"{qual} {dir_str} statistical association between '{primary_col}' and '{other}' "
+                            f"(r = {r_val}, sample size: {n_val:,} observations)."
+                        )
                     formatted_insights.append(
                         "Statistical correlation indicates mathematical association and does not imply causation."
                     )
@@ -696,7 +733,7 @@ def execute_query_plan(df: pd.DataFrame, plan: StructuredQueryPlan) -> Execution
                 f"{len(upper_outliers):,} upper outliers (> {upper_bound:,.2f}) and {len(lower_outliers):,} lower outliers (< {lower_bound:,.2f})."
             )
 
-    # 9. Time Series Aggregations and Trends
+    # 9. Time Series Aggregations, Period Comparisons, Declining Segments & Executive Summary
     elif op in (
         AnalyticalOperation.TIME_AGGREGATION,
         AnalyticalOperation.TREND_SUMMARY,
@@ -705,87 +742,185 @@ def execute_query_plan(df: pd.DataFrame, plan: StructuredQueryPlan) -> Execution
         from app.analytics.date_parser import parse_dates_smart
 
         time_col = plan.time_column
-        columns_used = list(set([time_col] + ([target_col] if target_col else [])))
+        columns_used = list(set([time_col] + ([target_col] if target_col else []) + list(plan.group_by or [])))
         dt_series, _fmt = parse_dates_smart(working_df[time_col])
         valid_mask = dt_series.notna()
 
         time_df = working_df[valid_mask].copy()
         time_df["_dt_index"] = dt_series[valid_mask]
-
-        granularity_map = {
-            "day": "D",
-            "week": "W-MON",
-            "month": "MS",
-            "quarter": "QS",
-            "year": "YS"
-        }
-        gran_name = plan.time_granularity.value if plan.time_granularity else "month"
-        freq = granularity_map.get(gran_name, "MS")
-
-        time_df = time_df.set_index("_dt_index")
-
         agg_func_str = plan.aggregation.value if plan.aggregation else "sum"
-        if target_col and pd.api.types.is_numeric_dtype(time_df[target_col]):
-            resampled = time_df[target_col].resample(freq).agg(agg_func_str)
+
+        # 9a. Explicit two-period comparison ("Compare 2026 with 2025" or "Nov 2026 vs Oct 2026")
+        if op == AnalyticalOperation.PERIOD_OVER_PERIOD and plan.comparison_columns and len(plan.comparison_columns) >= 2 and target_col:
+            p_a, p_b = str(plan.comparison_columns[0]), str(plan.comparison_columns[1])
+            gran = plan.time_granularity.value if plan.time_granularity else "year"
+            keys = time_df["_dt_index"].dt.strftime("%Y" if gran == "year" else "%Y-%m")
+            vals_a = pd.to_numeric(time_df.loc[keys == p_a, target_col], errors="coerce").dropna()
+            vals_b = pd.to_numeric(time_df.loc[keys == p_b, target_col], errors="coerce").dropna()
+            sum_a = round(float(vals_a.agg(agg_func_str)), 2) if len(vals_a) else 0.0
+            sum_b = round(float(vals_b.agg(agg_func_str)), 2) if len(vals_b) else 0.0
+            pct = round(((sum_a - sum_b) / abs(sum_b)) * 100.0, 1) if sum_b != 0 else 0.0
+            direction = "up" if pct >= 0 else "down"
+            summary_metric = sum_a
+            metric_name = f"{target_col}_comparison"
+            data_points = [
+                {"period": p_b, "label": p_b, "value": sum_b},
+                {"period": p_a, "label": p_a, "value": sum_a, "highlighted": True},
+            ]
+            formatted_insights.append(
+                f"{p_a} ({sum_a:,.2f}) compared with {p_b} ({sum_b:,.2f}): {direction} {abs(pct):.1f}%."
+            )
+
+        # 9b. Segment-over-year decline/growth ranking ("Which region is declining?")
+        elif op == AnalyticalOperation.PERIOD_OVER_PERIOD and plan.group_by and target_col:
+            seg_col = plan.group_by[0]
+            time_df["_yr"] = time_df["_dt_index"].dt.year
+            yrs = sorted(time_df["_yr"].dropna().unique().tolist())
+            if len(yrs) >= 2:
+                prev_y, curr_y = int(yrs[-2]), int(yrs[-1])
+                sub = time_df[time_df["_yr"].isin([prev_y, curr_y])]
+                piv = sub.pivot_table(index=seg_col, columns="_yr", values=target_col, aggfunc="sum", fill_value=0.0)
+                rows_seg = []
+                for seg_name, rdata in piv.iterrows():
+                    v_prev = round(float(rdata.get(prev_y, 0.0)), 2)
+                    v_curr = round(float(rdata.get(curr_y, 0.0)), 2)
+                    pct = round(((v_curr - v_prev) / abs(v_prev)) * 100.0, 1) if v_prev != 0 else 0.0
+                    rows_seg.append({
+                        seg_col: str(seg_name),
+                        f"{prev_y}": v_prev,
+                        f"{curr_y}": v_curr,
+                        "pct_change": pct,
+                        "value": pct,
+                    })
+                rows_seg.sort(key=lambda x: x["pct_change"], reverse=(plan.sort_order == "desc"))
+                data_points = rows_seg
+                if rows_seg:
+                    worst = rows_seg[0]
+                    summary_metric = worst["pct_change"]
+                    metric_name = f"{seg_col}_yoy_change_pct"
+                    dir_w = "down" if worst["pct_change"] < 0 else "up"
+                    formatted_insights.append(
+                        f"{worst[seg_col]} changed most ({prev_y}: {worst[str(prev_y)]:,.2f} → {curr_y}: {worst[str(curr_y)]:,.2f}, "
+                        f"{dir_w} {abs(worst['pct_change']):.1f}%)."
+                    )
+
+        # 9c. Executive business health summary ("How is my business doing?")
+        elif op == AnalyticalOperation.TREND_SUMMARY and target_col:
+            time_df["_yr"] = time_df["_dt_index"].dt.year
+            yrs = sorted(time_df["_yr"].dropna().unique().tolist())
+            monthly = time_df.set_index("_dt_index")[target_col].resample("MS").sum().dropna()
+            summary_parts = [f"Total '{target_col}': {float(time_df[target_col].sum()):,.2f} across {len(time_df):,} records."]
+            if len(yrs) >= 2:
+                py, cy = int(yrs[-2]), int(yrs[-1])
+                vp = float(time_df[time_df["_yr"] == py][target_col].sum())
+                vc = float(time_df[time_df["_yr"] == cy][target_col].sum())
+                yoy = round(((vc - vp) / abs(vp)) * 100.0, 1) if vp else 0.0
+                dir_w = "up" if yoy >= 0 else "down"
+                summary_parts.append(f"{cy} vs {py}: {dir_w} {abs(yoy):.1f}% ({vp:,.2f} → {vc:,.2f}).")
+            if plan.group_by and len(yrs) >= 2:
+                seg_col = plan.group_by[0]
+                py, cy = int(yrs[-2]), int(yrs[-1])
+                piv = time_df[time_df["_yr"].isin([py, cy])].pivot_table(index=seg_col, columns="_yr", values=target_col, aggfunc="sum", fill_value=0.0)
+                deltas = []
+                for sn, rd in piv.iterrows():
+                    vp_s, vc_s = float(rd.get(py, 0.0)), float(rd.get(cy, 0.0))
+                    if vp_s > 0:
+                        deltas.append((str(sn), vp_s, vc_s, ((vc_s - vp_s) / vp_s) * 100.0))
+                if deltas:
+                    worst_s = min(deltas, key=lambda x: x[3])
+                    if worst_s[3] < -5.0:
+                        summary_parts.append(f"Watch {worst_s[0]}: down {abs(worst_s[3]):.1f}% ({worst_s[1]:,.2f} → {worst_s[2]:,.2f}).")
+            if len(monthly) > 0:
+                pk_idx = monthly.idxmax()
+                pk_val = float(monthly.max())
+                summary_parts.append(f"Peak month: {pk_idx.strftime('%B %Y')} ({pk_val:,.2f}).")
+                data_points = [
+                    {
+                        "period": dt.strftime("%Y-%m-%d"),
+                        "label": dt.strftime("%B %Y"),
+                        "value": round(float(v), 2),
+                        **({"highlighted": True} if dt == pk_idx else {}),
+                    }
+                    for dt, v in monthly.items()
+                ]
+            summary_metric = round(float(time_df[target_col].sum()), 2)
+            metric_name = f"business_summary_{target_col}"
+            formatted_insights.append(" ".join(summary_parts))
+
+        # 9d. Standard time series aggregation (keeps ALL chronological periods & highlights winner!)
         else:
-            resampled = time_df.resample(freq).size()
-            agg_func_str = "count"
-
-        resampled = resampled.dropna()
-        is_ranked_period = bool(
-            plan.sort_order in ("asc", "desc")
-            and limit is not None
-            and limit < len(resampled)
-        )
-
-        # Keep ALL chronological periods in data_points so ranked-period charts never collapse to 1 dot!
-        winner_ts = None
-        if is_ranked_period and len(resampled) > 0:
-            winner_ts = resampled.idxmin() if plan.sort_order == "asc" else resampled.idxmax()
-        series_for_chart = resampled.sort_index()
-        if not is_ranked_period and limit is not None and limit > 1:
-            series_for_chart = series_for_chart.tail(limit)
-
-        data_points = []
-        winner_dp = None
-        for dt_idx, val in series_for_chart.items():
-            formatted_date = dt_idx.strftime("%Y-%m-%d")
-            period_label = (
-                dt_idx.strftime("%B %Y") if gran_name == "month"
-                else f"Q{((dt_idx.month - 1) // 3) + 1} {dt_idx.year}" if gran_name == "quarter"
-                else dt_idx.strftime("%Y") if gran_name == "year"
-                else formatted_date
-            )
-            num_val = round(float(val), 2)
-            if float(num_val).is_integer():
-                num_val = int(num_val)
-            point = {
-                "period": formatted_date,
-                "label": period_label,
-                "value": num_val,
+            granularity_map = {
+                "day": "D",
+                "week": "W-MON",
+                "month": "MS",
+                "quarter": "QS",
+                "year": "YS"
             }
-            if winner_ts is not None and dt_idx == winner_ts:
-                point["highlighted"] = True
-                winner_dp = point
-            data_points.append(point)
+            gran_name = plan.time_granularity.value if plan.time_granularity else "month"
+            freq = granularity_map.get(gran_name, "MS")
 
-        metric_name = f"{target_col or 'records'}_{gran_name}ly_{agg_func_str}"
-        if is_ranked_period and winner_dp:
-            summary_metric = winner_dp["value"]
-            direction_word = "lowest" if plan.sort_order == "asc" else "highest"
-            val_fmt = f"{winner_dp['value']:,}" if isinstance(winner_dp["value"], int) else f"{winner_dp['value']:,.2f}"
-            formatted_insights.append(
-                f"{winner_dp['label']} had the {direction_word} {agg_func_str} of '{target_col or 'records'}' at {val_fmt} "
-                f"(across {len(data_points)} {gran_name}s)."
+            time_df = time_df.set_index("_dt_index")
+
+            if target_col and pd.api.types.is_numeric_dtype(time_df[target_col]):
+                resampled = time_df[target_col].resample(freq).agg(agg_func_str)
+            else:
+                resampled = time_df.resample(freq).size()
+                agg_func_str = "count"
+
+            resampled = resampled.dropna()
+            is_ranked_period = bool(
+                plan.sort_order in ("asc", "desc")
+                and limit is not None
+                and limit < len(resampled)
             )
-        elif len(data_points) >= 2:
-            first_val = data_points[0]["value"]
-            last_val = data_points[-1]["value"]
-            pct_change = round(((last_val - first_val) / abs(first_val)) * 100.0, 2) if first_val != 0 else 0.0
-            direction = "increased" if pct_change > 0 else "decreased"
-            formatted_insights.append(
-                f"Over {len(data_points)} periods, metric {direction} by {abs(pct_change)}% (from {first_val:,} to {last_val:,})."
-            )
+
+            winner_ts = None
+            if is_ranked_period and len(resampled) > 0:
+                winner_ts = resampled.idxmin() if plan.sort_order == "asc" else resampled.idxmax()
+            series_for_chart = resampled.sort_index()
+            if not is_ranked_period and limit is not None and limit > 1:
+                series_for_chart = series_for_chart.tail(limit)
+
+            data_points = []
+            winner_dp = None
+            for dt_idx, val in series_for_chart.items():
+                formatted_date = dt_idx.strftime("%Y-%m-%d")
+                period_label = (
+                    dt_idx.strftime("%B %Y") if gran_name == "month"
+                    else f"Q{((dt_idx.month - 1) // 3) + 1} {dt_idx.year}" if gran_name == "quarter"
+                    else dt_idx.strftime("%Y") if gran_name == "year"
+                    else formatted_date
+                )
+                num_val = round(float(val), 2)
+                if float(num_val).is_integer():
+                    num_val = int(num_val)
+                point = {
+                    "period": formatted_date,
+                    "label": period_label,
+                    "value": num_val,
+                }
+                if winner_ts is not None and dt_idx == winner_ts:
+                    point["highlighted"] = True
+                    winner_dp = point
+                data_points.append(point)
+
+            metric_name = f"{target_col or 'records'}_{gran_name}ly_{agg_func_str}"
+            if is_ranked_period and winner_dp:
+                summary_metric = winner_dp["value"]
+                direction_word = "lowest" if plan.sort_order == "asc" else "highest"
+                val_fmt = f"{winner_dp['value']:,}" if isinstance(winner_dp["value"], int) else f"{winner_dp['value']:,.2f}"
+                formatted_insights.append(
+                    f"{winner_dp['label']} had the {direction_word} {agg_func_str} of '{target_col or 'records'}' at {val_fmt} "
+                    f"(across {len(data_points)} {gran_name}s)."
+                )
+            elif len(data_points) >= 2:
+                first_val = data_points[0]["value"]
+                last_val = data_points[-1]["value"]
+                pct_change = round(((last_val - first_val) / abs(first_val)) * 100.0, 2) if first_val != 0 else 0.0
+                direction = "increased" if pct_change > 0 else "decreased"
+                formatted_insights.append(
+                    f"Over {len(data_points)} periods, metric {direction} by {abs(pct_change)}% (from {first_val:,} to {last_val:,})."
+                )
 
     elapsed_ms = round((time.perf_counter() - start_time) * 1000.0, 2)
 
