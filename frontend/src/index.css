@@ -1044,15 +1044,14 @@ body {
 .overview-mode-ai-in,
 .overview-mode-general-in {
   transform-origin: center top;
-  will-change: transform, opacity;
 }
 
 .overview-mode-ai-in {
-  animation: overviewModeAiIn 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: overviewModeAiIn 300ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
 .overview-mode-general-in {
-  animation: overviewModeGeneralIn 300ms cubic-bezier(0.22, 1, 0.36, 1) both;
+  animation: overviewModeGeneralIn 300ms cubic-bezier(0.22, 1, 0.36, 1) backwards;
 }
 
 @keyframes warnRedShimmer {

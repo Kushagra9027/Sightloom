@@ -53,16 +53,6 @@ export default function AdaptiveIntelligenceSection({
 
     return (
         <section aria-label="Universal Dataset Intelligence" className="relative space-y-4">
-            {/* Soft ambient luminance behind optical glass panels */}
-            <div
-                aria-hidden="true"
-                className="pointer-events-none fixed inset-x-0 top-24 h-[520px] -z-10 opacity-70 dark:opacity-100"
-                style={{
-                    background:
-                        "radial-gradient(ellipse 46% 38% at 22% 28%, rgba(56,189,248,0.10), transparent 72%), radial-gradient(ellipse 42% 36% at 80% 42%, rgba(99,102,241,0.08), transparent 70%)",
-                }}
-            />
-
             <IntelligenceStatusBar
                 intelligence={intelligence}
                 loading={loading}

@@ -211,7 +211,7 @@ export default function FindingsPanel({
                     return (
                         <article
                             key={f.finding_id}
-                            className={`group relative overflow-hidden p-4 sm:p-5 rounded-[18px] border border-white/75 dark:border-white/[0.075] bg-white/58 dark:bg-white/[0.032] hover:bg-white/78 dark:hover:bg-white/[0.055] hover:border-[var(--accent)]/35 hover:-translate-y-[1px] backdrop-blur-[16px] shadow-[0_6px_20px_rgba(15,23,42,0.04),inset_0_1px_0_rgba(255,255,255,0.65)] dark:shadow-[0_10px_28px_rgba(0,0,0,0.28),inset_0_1px_0_rgba(255,255,255,0.07)] transition-all duration-200 ${meta.glowCls} space-y-3`}
+                            className={`group relative overflow-hidden p-4 sm:p-5 rounded-[18px] border border-white/75 dark:border-white/[0.075] bg-white/58 dark:bg-white/[0.032] hover:bg-white/78 dark:hover:bg-white/[0.055] hover:border-[var(--accent)]/35 hover:-translate-y-[1px] shadow-[0_6px_20px_rgba(15,23,42,0.04),inset_0_1px_0_rgba(255,255,255,0.65)] dark:shadow-[0_10px_28px_rgba(0,0,0,0.28),inset_0_1px_0_rgba(255,255,255,0.07)] transition-all duration-200 ${meta.glowCls} space-y-3`}
                         >
                             {/* Left accent luminance bar */}
                             <div
