@@ -86,16 +86,27 @@ def rank_and_select_model(
             c.outperforms_baseline = (diff > 1e-6)
             c.relative_improvement_pct = safe_float(pct) if c.outperforms_baseline else 0.0
 
-    # 3. Find candidates that genuinely outperform baseline
+    # 3. Find candidates that genuinely outperform baseline.
+    # For regression, also require positive explanatory power (R² > 0.01) so a constant-mean
+    # model never falsely "beats" a median baseline on a skewed target using pure noise.
     improving_candidates = [
         c for c in valid_candidates
-        if not c.is_baseline and c.outperforms_baseline and (c.relative_improvement_pct or 0.0) >= 1.0
+        if not c.is_baseline
+        and c.outperforms_baseline
+        and (c.relative_improvement_pct or 0.0) >= 1.0
+        and (
+            objective != PredictionObjective.REGRESSION
+            or c.aggregate_metrics.get("r2") is None
+            or float(c.aggregate_metrics.get("r2")) > 0.01
+        )
     ]
 
     if not improving_candidates:
         rationale = (
-            f"No advanced candidate outperformed the {baseline.model_name} on held-out validation data "
-            f"by at least 1.0%. Preserved {baseline.model_name} as the most reliable, defensible predictor."
+            f"No advanced candidate showed meaningful predictive signal above the {baseline.model_name} "
+            f"on held-out validation data (requires >= 1.0% improvement"
+            + (" and R² > 0.01)." if objective == PredictionObjective.REGRESSION else ").")
+            + f" Preserved {baseline.model_name} as the most reliable predictor."
         )
         return baseline, baseline, False, rationale
 

@@ -40,6 +40,7 @@ import {
     getPredictionJobResults,
     getPredictionModels,
     runPredictionInference,
+    formatApiError,
 } from "../../services/api";
 
 const GLASS_CARD =
@@ -351,7 +352,7 @@ export default function PredictiveWorkspace({
         } catch (err) {
             if (reqId !== activeReqRef.current) return;
             setFeasibilityError(
-                err.response?.data?.detail || "Failed to evaluate prediction feasibility for this dataset."
+                formatApiError(err, "Failed to evaluate prediction feasibility for this dataset.")
             );
         } finally {
             if (reqId === activeReqRef.current) {
@@ -404,7 +405,7 @@ export default function PredictiveWorkspace({
                 } catch (err) {
                     clearPollTimer();
                     setIsTraining(false);
-                    setTrainingError(err.response?.data?.detail || "Lost connection while polling training status.");
+                    setTrainingError(formatApiError(err, "Lost connection while polling training status."));
                 }
             }, 1500);
         },
