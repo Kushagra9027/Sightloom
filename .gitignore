@@ -21,5 +21,6 @@ venv/
 storage/
 backend/storage/
 *.csv
+!backend/tests/fixtures/*.csv
 *.xlsx
 *.xls
