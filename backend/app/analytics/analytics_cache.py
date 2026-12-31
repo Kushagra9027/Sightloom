@@ -119,16 +119,28 @@ def set_cached_analytics(
 
 def invalidate_dataset_cache(dataset_id: Optional[int] = None) -> None:
     """
-    Evicts all cached analytics for a specific dataset or all datasets.
+    Evicts all cached analytics (memory + disk) for a specific dataset or all datasets.
     Also calls exploration query cache invalidator.
     """
     if dataset_id is None:
         _ANALYTICS_CACHE.clear()
+        try:
+            if _DISK_CACHE_DIR.is_dir():
+                for fp in _DISK_CACHE_DIR.glob("*.json"):
+                    fp.unlink(missing_ok=True)
+        except Exception:
+            pass
     else:
         prefix = f":ds_{dataset_id}:"
         keys_to_evict = [k for k in _ANALYTICS_CACHE if prefix in k]
         for k in keys_to_evict:
             _ANALYTICS_CACHE.pop(k, None)
+        try:
+            if _DISK_CACHE_DIR.is_dir():
+                for fp in _DISK_CACHE_DIR.glob(f"*_ds_{dataset_id}_*.json"):
+                    fp.unlink(missing_ok=True)
+        except Exception:
+            pass
 
     try:
         from app.analytics.exploration_engine import invalidate_dataset_exploration_cache

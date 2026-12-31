@@ -80,7 +80,8 @@ def test_trusted_proxy_separates_two_client_ips(monkeypatch):
     assert allowed_b.status_code != 429
 
 
-def test_all_plan_limits_enforced():
+def test_all_plan_limits_enforced(monkeypatch):
+    monkeypatch.setattr(settings, "ENFORCE_PLAN_LIMITS", True)
     user = _DummyUser("free")
     free = PLAN_LIMITS["free"]
 

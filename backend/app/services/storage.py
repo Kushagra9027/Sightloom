@@ -161,14 +161,22 @@ class LocalStorageService(BaseStorageService):
 
 class S3StorageService(BaseStorageService):
     """
-    S3 / MinIO / Cloud Object Storage provider interface.
-    Ready for AWS S3 and GCP Cloud Storage via S3 interoperability.
+    UNIMPLEMENTED STUB: S3 object storage is not yet wired to boto3.
+    Only local filesystem storage (`STORAGE_BACKEND=local`) is currently supported.
+    Instantiating this class logs a warning and falls back to local disk under
+    `STORAGE_DIR/s3_cache` so existing dev/test configs do not crash silently.
     """
     def __init__(self, bucket_name: str):
+        import logging
+        logging.getLogger(__name__).warning(
+            "S3StorageService is a stub (boto3 upload/download not implemented). "
+            "Files for bucket '%s' are being stored on local disk only. "
+            "Set STORAGE_BACKEND=local in production until S3 integration is complete.",
+            bucket_name,
+        )
         self.bucket_name = bucket_name
         self.local_cache = Path(settings.STORAGE_DIR) / "s3_cache"
         self.local_cache.mkdir(parents=True, exist_ok=True)
-        # Note: Boto3 client initialization will run when AWS credentials are provided
 
     def store_stream(self, file_obj: BinaryIO, extension: str, max_bytes: int) -> Tuple[str, int]:
         # Streams to local cache and uploads to S3 staging key
