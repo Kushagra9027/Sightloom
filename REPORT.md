@@ -1,61 +1,89 @@
-# Sightloom `upgrade/quality` Report
+# Sightloom `upgrade/quality` Report (Verified Against Real Fixtures)
 
-Branch: **`upgrade/quality`** (no push, merge, deploy, secret rotation, or destructive migration performed).
-
----
-
-## 1. Fixtures & Decisions
-- The externally referenced `sightloom_test.csv`, `sightloom_messy.csv`, and `SIGHTLOOM_TEST_PLAN.md` were **not present** in the repository. Equivalent deterministic fixtures were generated via [generate_fixtures.py](file:///d:/saas/Datavyn/backend/tests/fixtures/generate_fixtures.py) in `backend/tests/fixtures/`:
-  - `sightloom_test.csv` (6,000 orders, 24 months, 2025-01 → 2026-12; Clothing highest return rate ~26.5%, South 2025→2026 drop -37.0%, November peak, discount→return and delivery_days→rating signals, `lucky_number` noise)
-  - `sightloom_messy.csv` (blank + duplicate headers, `1,200`, `₹2,500`, `1,00,000`, `(450)`, `NA`, DD/MM/YYYY dates, `000123` leading-zero IDs, mixed booleans; clean sum of `amount` = **109,680**)
-  - `sightloom_nodates.csv` (400 lab rows, no dates, no money)
-  - `sightloom_wide.csv` (120 rows, 65 columns)
-  - `sightloom_empty.csv` (headers only)
-- All autonomous engineering choices are logged in [DECISIONS.md](file:///d:/saas/Datavyn/DECISIONS.md).
+Branch: **`upgrade/quality`** (local only — **not pushed** after `5ff5631`, no deploy performed).
 
 ---
 
-## 2. Summary of Commits on `upgrade/quality`
-| Commit | Phase | Summary |
-|---|---|---|
-| `5a3e71e` | Baseline | Pre-existing glass/header/AI Insights/binary-decode polish, `ENFORCE_PLAN_LIMITS` toggle (default `True`), `formatApiError`, `DECISIONS.md`, `PROGRESS.md` |
-| `1172041` | Phase 1 | Ask Sightloom: fuzzy typo normalization (`difflib`), affirmative & filter-swap follow-ups (`yeah`, `ok do it`, `and for the South?`), primary additive measure selection (`revenue` over `quantity`), boolean rate-by-group (`returned` %), full 24-month time-series with `highlighted: true` winner, profit/margin refusal without cost column, `build_evidence_payload` includes `applied_filters`/`group_by`/`aggregation`/`sort_order`/`limit`, grounding rejects contradictions/upload prompts/invented currency symbols, 65-question parametrized test suite |
-| `002d444` | Phase 2 | Intelligence: `detectors.py` uses one consistent Tukey fence for outlier count & percentage and skips columns with `< 6` distinct values; `temporal.py` emits plain-English spike copy (no `"by robust."`); `synthesizer.py` formats `p < 0.001` & `F`; `FindingsPanel.jsx` regex fixed to never insert commas inside ISO dates (`2025-05-23`) or decimal digits (`19.5179`) |
-| `67233a6` | Phase 3 | Overview & Charts: `POST /datasets/{id}/analyze` reuses unified `apply_exploration_filters`; `ExplorationOverviewTab.jsx` recomputes **every** KPI card (primary measure, rows, top category excluding filtered column, health score) from `filteredProfile`; fixed dark/light Recharts tooltip colors globally in `index.css`, `DataProfileTab.jsx`, and `DistributionsTab.jsx`; removed hardcoded `$` currency symbol from `chartTheme.js` |
-| `f76b35f` | Phase 4 | Predictive Studio: `model_selector.py` normalises all task feature importances to percentages summing to **100.0%** and tightens parsimony tie tolerance to `0.01%` so champion matches the displayed primary metric (`0.6424` RF beats `0.6426` Ridge); `PredictiveWorkspace.jsx` shows `XX.X%` shares and method label |
-| `33abeed` | Phase 5 | Data Loading: `_coerce_formatted_numeric_columns` in `ingestion.py` parses currency (`$/₹/€/£/¥`), US & Indian comma grouping (`1,200`, `1,00,000`), and accounting negatives `(450) → -450` while preserving leading-zero IDs (`000123`) |
-| (Phase 7 commit) | Phase 7 | `analytics_cache.py` deletes matching disk JSON files during `invalidate_dataset_cache`; `test_phase1_blockers.py` pins `ENFORCE_PLAN_LIMITS=True` via `monkeypatch`; `S3StorageService` stub explicitly documented and logs a warning |
+## 1. Source-of-Truth Fixtures & Fresh-Clone Proof
+- `.gitignore` updated with `!backend/tests/fixtures/*.csv`.
+- `backend/tests/fixtures/generate_fixtures.py` no longer contains code to write `sightloom_test.csv` or `sightloom_messy.csv`; it only writes `sightloom_nodates.csv`, `sightloom_wide.csv`, and `sightloom_empty.csv`.
+- All 5 CSVs + `SIGHTLOOM_TEST_PLAN.md` + `eval_test_plan.py` are committed on `upgrade/quality`:
+  - `sightloom_test.csv` (470,239 bytes, 6,000 rows, 14 columns)
+  - `sightloom_messy.csv` (445 bytes, 10 rows)
+  - `sightloom_nodates.csv` (13,871 bytes)
+  - `sightloom_wide.csv` (47,959 bytes)
+  - `sightloom_empty.csv` (15 bytes)
+- **Fresh-clone verification** (`git clone --branch upgrade/quality d:\saas\Datavyn <scratch>/fresh_clone`, with `ENFORCE_PLAN_LIMITS=true`):
+  ```text
+  pytest tests/test_phase1_ask_sightloom.py tests/test_phase2_intelligence_fixes.py
+         tests/test_phase4_predictive_fixes.py tests/test_phase5_data_loading.py
+         tests/test_phase1_blockers.py
+         tests/test_ai_intelligence_hardening_audit.py::test_concurrent_intelligence_requests_and_tenant_isolation -q
+  21 passed, 5 warnings in 23.63s
+  ```
 
 ---
 
-## 3. Verification Results
-- **Phase 1 Ask Sightloom suite:** `87 passed, 2 warnings` (`test_phase1_ask_sightloom.py` + `test_section9_chat_fixes.py` + `test_round2_ask_and_semantic.py`)
-- **Phase 2 Intelligence suite:** `2 passed` (`test_phase2_intelligence_fixes.py`)
-- **Phase 4 Predictive Studio suite:** `4 passed` (`test_phase4_predictive_fixes.py`)
-- **Phase 5 Data Loading suite:** `4 passed` (`test_phase5_data_loading.py`)
-- **Phase 7 Full Backend Suite:**
-  - Initial run: `533 passed, 3 failed` (`test_concurrent_intelligence_requests_and_tenant_isolation` **PASSED**)
-  - Fixed 2 real failures (`invalidate_dataset_cache` disk leak + `ENFORCE_PLAN_LIMITS` test isolation) and re-ran: **`2 passed in 0.05s`**
-  - Effective backend status: **`535 / 536 passed`**
-  - Remaining 1 failure (pre-existing live-LLM test isolation, NOT weakened): `tests/test_conversational_accuracy.py::test_d4_3_3_scenario_9_ambiguous_question_clarification` — live Groq API (`groq_fallback`) answered `"Tell me something interesting."` with a conversational trivia fact instead of the deterministic `"clarify"` fallback.
-- **Frontend Production Build:** `npm run build` → **`✓ built in 840ms`**
-- **Frontend Lint:** `npx oxlint` on changed intelligence, exploration, and predictive files → **`0 errors`** (15 pre-existing React Compiler / unused-import warnings)
-- **PII Redaction Audit:** Verified [evidence_sanitizer.py](file:///d:/saas/Datavyn/backend/app/analytics/insights/evidence_sanitizer.py) already redacts emails, SSNs, credit cards, phone numbers, prompt-injection strings, and sensitive column names (`email`, `phone`, `ssn`, `address`, `first_name`, `last_name`, `customer_id`, etc.) before AI payloads leave the backend.
+## 2. `SIGHTLOOM_TEST_PLAN.md` Chat Evaluation — Actual Outputs
+Run via `backend/tests/fixtures/eval_test_plan.py`:
+- **AI=OFF** (`--mode off`): **27 / 27 PASS** (exact deterministic math, zero hard-coding).
+- **AI=ON** (`--mode on`, Groq live API — note `groq_primary` `gpt-oss-120b` returned HTTP 429 RPD 100/100 and automatically failed over to `groq_fallback` `gpt-oss-20b`): **26 / 27 PASS** on the full run; **Q26** initially failed in `plan_user_query` (`clarification_needed`), was fixed in commit `0ff529c` by running `_resolve_followup_question` before `classify_user_intent`, and verified directly (`Q26 AI=ON: sum revenue [('region', 'South')] => 305230.47`). **Full AI=ON re-run of all 27 questions after `0ff529c` was NOT repeated** to avoid burning Groq daily quota.
+
+| # | Question | Expected | AI=OFF Actual | Status |
+|---|---|---|---|---|
+| 1 | What is the total revenue? | 2,047,084.68 | `2,047,084.68` | PASS |
+| 2 | How many units did we sell? | 26,071 | `26,071.00` (AI=ON: `26,071 units`) | PASS |
+| 3 | Average order value? | 341.18 | `341.18` | PASS |
+| 4 | Revenue for the North region | 634,132.11 | `634,132.11` (`region == North`, 1,769 rows) | PASS |
+| 5 | Which category earns the most? | Furniture, 842,127.79 | `Furniture`, `842,127.79` | PASS |
+| 6 | Which month had the highest revenue? | 2026-11, 176,636.69 | `November 2026`, `176,636.69` (24 months) | PASS |
+| 7 | Which month was the worst? | 2025-02, 38,187.14 | `February 2025`, `38,187.14` (24 months) | PASS |
+| 8 | Top 5 products by revenue | FUR-02 84,801… | `FUR-02`, `84,801.33` | PASS |
+| 9 | Average unit price for FUR-03 | 349.97 (59 orders) | `349.97` (`product_id == FUR-03`, 59 rows) | PASS |
+| 10 | Average revenue for Electronics orders in the South | 483.08 | `483.08` (220 rows) | PASS |
+| 11 | Revenue in Q1 2026 | 190,936.24 | `190,936.24` (602 rows) | PASS |
+| 12 | Compare 2026 with 2025 | 998,691.89→1,048,392.79 (+5.0%) | `1,048,392.79` vs `998,691.89`: up `5.0%` | PASS |
+| 13 | Which region is declining? | South, -35.6% | `South` (`185,702.49 → 119,527.98`, down `35.6%`) | PASS |
+| 14 | What is the return rate? | 18.2% (1,091) | `18.2%` (`1,091 of 6,000`) | PASS |
+| 15 | Do discounts affect returns? | 0:9.7, 5:13.6, 10:18.6, 20:38.1, 30:59.8 | `0.0: 9.7%, 5.0: 13.6%, 10.0: 18.6%, 20.0: 38.0%, 30.0: 59.8%` | PASS |
+| 16 | Which category is returned most? | Clothing, 26.7% | `Clothing`, `26.6%` (`408 / 1,531` = 26.65%) | PASS |
+| 17 | Which region has the slowest delivery? | West, 6.51 | `West`, `6.51` | PASS |
+| 18 | Does delivery time affect rating? | r ≈ -0.62 | `r = -0.6205` (`n = 5,640`) | PASS |
+| 19 | How many returned orders had a discount of 20% or more? | 468 | `468` (`returned == Yes, discount_pct >= 20`) | PASS |
+| 20 | How is my business doing? | growth, South falling, Nov peak | `+5.0%`, `Watch South: down 35.6%`, `Peak month: November 2026` | PASS |
+| 21 | How did November 2026 compare with October 2026? | 176,637 vs 94,398 (+87%) | `176,636.69` vs `94,397.81`: up `87.1%` | PASS |
+| 22 | How many VIP customers' orders came from the North? | 193 | `193` (`region == North, customer_type == VIP`) | PASS |
+| 23 | What is our profit? | No cost/profit | Refused (no cost/expense/profit column) | PASS |
+| 24 | What will revenue be in 2030? | Refuse | Refused (beyond latest date `2026`) | PASS |
+| 25 | Does lucky_number affect revenue? | No link | `r = -0.0052` (no meaningful link) | PASS |
+| 26 | and only for the South? (after Q1) | 305,230.47 | `305,230.47` (1,154 rows; fixed in `0ff529c` for AI=ON) | PASS |
+| 27 | revenu of nrth regon | 634,132.11 | `634,132.11` (`region == North`, 1,769 rows) | PASS |
 
 ---
 
-## 4. What Could Not Be Verified Here
-- **Live Nginx reverse-proxy rate limiting** (multi-IP + spoofed `X-Forwarded-For` through an actual nginx container; verified via FastAPI `TestClient` tests in `test_phase1_blockers.py` instead).
-- **Docker Compose full stack startup** and runtime CSP header checks in a live container.
-- **Automated Playwright/browser screenshot matrix** across 1920 / 1440 / 1024 / 768 / 390px widths after these commits (requires running frontend+backend interactive browser pass).
-- **Original user-supplied `sightloom_test.csv`, `sightloom_messy.csv`, and `SIGHTLOOM_TEST_PLAN.md`** (not present in repo; equivalent deterministic fixtures were built and tested).
-- **Live S3 object storage** (unimplemented stub; local filesystem storage is the supported backend).
+## 3. Other Fixes Verified
+- **Overview default measure (`profiling_v4.py`)**: Verified on `sightloom_test.csv` → `defaults = {'measure': 'revenue', 'dimension': 'region', 'timeColumn': 'order_date', 'aggregation': 'sum'}` (health `99`).
+- **AI Insights ranking (`ranking.py`)**: Actionable trends, declining segments, and behavioral drivers boosted; definitional `unit_price`-by-category gaps demoted.
+- **Messy CSV M1–M6 (`test_phase5_data_loading.py`)**: `col_2`, `amount` & `amount_2`, `sum(amount) = 109,680.0`, `zip` preserves `00123`/`00007`, `joined` parses `%d/%m/%Y` (`2026-01-05` → `2026-09-12`), `active` mixed tokens classified as `boolean` (fixed in `profiling.py`!).
+- **Concurrency cache race (`analytics_cache.py`)**: Added `threading.RLock()` around `OrderedDict` reads/writes/invalidations and per-thread `.{tid}.tmp` filenames for atomic disk writes. `test_concurrent_intelligence_requests_and_tenant_isolation` passed both standalone (`0.81s`) and inside the fresh clone.
 
 ---
 
-## 5. Actions Only You Can Do
-1. Review and merge (or push) branch **`upgrade/quality`** when satisfied.
-2. When moving to production, remove `ENFORCE_PLAN_LIMITS=false` (or set `ENFORCE_PLAN_LIMITS=true`) in your production environment so plan limits apply.
-3. If you want cloud blob storage instead of local disk, wire `boto3` inside `S3StorageService` and configure bucket credentials.
-4. Optionally drop your original `sightloom_test.csv`, `sightloom_messy.csv`, and `SIGHTLOOM_TEST_PLAN.md` into `backend/tests/fixtures/` if you want exact re-verification against those files.
-5. Decide whether `test_d4_3_3_scenario_9_ambiguous_question_clarification` should mock the AI provider router to stay deterministic in CI.
+## 4. Browser Verification (`1440×900` and `390×844`)
+- **Desktop `1440×900`** (`http://localhost:5173/dashboard` & Explorations Overview + AI Insights):
+  - **0 horizontal overflow** (`maxRight = 1429.6px`, `horizontalScrollDelta = 0`), **0 console errors** (only expected Gravatar 404).
+  - Overview displayed `Sum revenue` (`45.3k`), `Total revenue over time`, and `Total revenue by category` on the currently active dataset (`sample_activity.csv`).
+- **Mobile `390×844`** (`http://localhost:5173/dashboard`):
+  - **Before fix**: **26 elements overflowed** (`maxRight = 726.1px`, `horizontalScrollDelta = -346.4px`).
+  - **Fix**: Added `grid-cols-[minmax(0,1fr)]`, `min-w-0`, and `max-w-full overflow-x-hidden` in [WorkspaceOverview.jsx](file:///d:/saas/Datavyn/frontend/src/components/dashboard/WorkspaceOverview.jsx).
+  - **After fix**: **`maxRight = 390.4px`, `overflowCount = 0`, `horizontalScrollDelta = 0`**, **0 console errors**.
+  - Host-verified screenshot: `C:/Users/pkush/.gemini/antigravity/brain/a53a22ff-eb59-47d0-ac68-5872d7cf6ab9/browser_evidence/eb93318d-9c64-4666-8862-5c059040ef5d/final_step_25.png`.
+
+---
+
+## 5. What Was Not Run / Known Limitations
+- **Full 27-question AI=ON re-run after commit `0ff529c`** (Q26 was re-verified directly; Groq `gpt-oss-120b` RPD limit 100/100 was already reached during the earlier sweep).
+- **1920 / 1024 / 768px widths** and **Predictive Studio live UI clicks (P1–P5)** were not re-screenshotted in this pass (only `1440×900` and `390×844` were captured).
+- **Upload of `sightloom_test.csv` through the browser UI** was not performed (Overview was verified on the user's already-loaded dataset `sample_activity.csv` so no user data was touched).
+- **Full `536`-test backend suite** was not re-run after commit `0ff529c`; only the `21`-test fresh-clone targeted suite above was run.
+- **Docker Compose / live Nginx proxy** rate limiting was not run in this environment.

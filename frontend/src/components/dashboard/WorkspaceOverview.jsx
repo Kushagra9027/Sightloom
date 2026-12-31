@@ -630,14 +630,14 @@ export default function WorkspaceOverview({
 
                 <div
                     aria-hidden={!showStats}
-                    className={`grid transition-[grid-template-rows,opacity] duration-350 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                    className={`grid grid-cols-[minmax(0,1fr)] transition-[grid-template-rows,opacity] duration-350 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                         showStats
                             ? "grid-rows-[1fr] opacity-100"
                             : "grid-rows-[0fr] opacity-0 pointer-events-none"
                     }`}
                 >
                 <div
-                    className={`min-h-0 space-y-4 sm:space-y-5 ${
+                    className={`min-h-0 min-w-0 max-w-full space-y-4 sm:space-y-5 ${
                         statsOverflowVisible && showStats ? "overflow-visible" : "overflow-hidden"
                     }`}
                 >
@@ -725,7 +725,7 @@ export default function WorkspaceOverview({
 
                 <div
                     data-testid="public-activity-card"
-                    className={`w-full rounded-3xl border border-neutral-200/80 dark:border-[#20232A]/70 bg-white dark:bg-[#0D0F13] px-5 py-3.5 sm:px-6 sm:py-4 shadow-xs relative transition-all duration-350 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                    className={`w-full max-w-full min-w-0 overflow-x-hidden rounded-3xl border border-neutral-200/80 dark:border-[#20232A]/70 bg-white dark:bg-[#0D0F13] px-5 py-3.5 sm:px-6 sm:py-4 shadow-xs relative transition-all duration-350 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                         showStats
                             ? "opacity-100 scale-100 translate-y-0 blur-0 delay-[90ms]"
                             : "opacity-0 scale-[0.96] translate-y-3 blur-[2px]"
