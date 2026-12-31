@@ -539,11 +539,14 @@ export default function DataProfileTab({
                                             <YAxis tick={{ fontSize: 10, fill: "var(--text-faint)" }} width={36} />
                                             <RechartsTooltip
                                                 contentStyle={{
-                                                    backgroundColor: "var(--surface)",
-                                                    borderColor: "var(--border)",
+                                                    backgroundColor: "var(--surface-raised)",
+                                                    borderColor: "var(--border-strong)",
+                                                    borderRadius: "8px",
                                                     color: "var(--text)",
                                                     fontSize: "12px"
                                                 }}
+                                                labelStyle={{ color: "var(--text)", fontWeight: 600 }}
+                                                itemStyle={{ color: "var(--text)" }}
                                             />
                                             <Bar dataKey="count" fill="var(--chart-1)" radius={[3, 3, 0, 0]} />
                                         </BarChart>

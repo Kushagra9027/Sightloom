@@ -79,23 +79,26 @@ export function formatCompactNumber(val) {
     return num.toLocaleString(undefined, { minimumFractionDigits: 1, maximumFractionDigits: 2 });
 }
 
-export function formatValueWithContext(val, metricName = "") {
+export function formatValueWithContext(val, metricName = "", currencySymbol = "") {
     if (val === null || val === undefined || Number.isNaN(Number(val))) return "—";
     const m = (metricName || "").toLowerCase();
     const formatted = formatCompactNumber(val);
     if (
-        m.includes("price") ||
-        m.includes("revenue") ||
-        m.includes("sales") ||
-        m.includes("spend") ||
-        m.includes("cost") ||
-        m.includes("income") ||
-        m.includes("profit") ||
-        m.includes("balance") ||
-        m.includes("amount") ||
-        m.includes("gdp")
+        currencySymbol &&
+        (
+            m.includes("price") ||
+            m.includes("revenue") ||
+            m.includes("sales") ||
+            m.includes("spend") ||
+            m.includes("cost") ||
+            m.includes("income") ||
+            m.includes("profit") ||
+            m.includes("balance") ||
+            m.includes("amount") ||
+            m.includes("gdp")
+        )
     ) {
-        return `$${formatted}`;
+        return `${currencySymbol}${formatted}`;
     }
     if (
         m.includes("percent") ||

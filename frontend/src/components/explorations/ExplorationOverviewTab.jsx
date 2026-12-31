@@ -39,7 +39,7 @@ import { usePalette } from "../../context/PaletteContext";
 import AdaptiveIntelligenceSection from "../intelligence/AdaptiveIntelligenceSection";
 import AdaptiveDashboardGrid from "../intelligence/AdaptiveDashboardGrid";
 import { useDatasetIntelligence } from "../../hooks/useDatasetIntelligence";
-import { queryDatasetExploration } from "../../services/api";
+import { queryDatasetExploration, analyzeFilteredDataset } from "../../services/api";
 import { buildChartTitle, chooseDefaults } from "../../utils/formatters";
 import { Button, Popover, SegmentedControl, Select } from "../ui";
 
@@ -183,6 +183,34 @@ export default function ExplorationOverviewTab({
 
     // Modal / Drawer state for KPI "How is this calculated?" & Health breakdown
     const [kpiModal, setKpiModal] = useState(null);
+    const [filteredProfile, setFilteredProfile] = useState(null);
+    const hasActiveFilters = useMemo(
+        () => Object.entries(activeFilters || {}).some(([, v]) => (Array.isArray(v) ? v.length > 0 : v != null && v !== "")),
+        [activeFilters]
+    );
+
+    useEffect(() => {
+        if (!datasetId || !hasActiveFilters) {
+            setFilteredProfile(null);
+            return;
+        }
+        let cancelled = false;
+        analyzeFilteredDataset(datasetId, activeFilters)
+            .then((res) => {
+                if (!cancelled) {
+                    setFilteredProfile(res?.data?.profile || null);
+                    if (res?.data?.filtered_rows != null) {
+                        onFilteredRowCountChange?.(res.data.filtered_rows);
+                    }
+                }
+            })
+            .catch(() => {
+                if (!cancelled) setFilteredProfile(null);
+            });
+        return () => {
+            cancelled = true;
+        };
+    }, [datasetId, activeFilters, hasActiveFilters, onFilteredRowCountChange]);
 
     const ADDITIVE_COL_RE = /(?:^|_)(amount|total|revenue|sales|profit|cost|qty|quantity|units|count|volume|spend|balance|salary|income|weight|distance|hours|minutes|seconds|fee|tax)(?:$|_)/i;
     const isAdditiveCol = (name) => Boolean(name) && ADDITIVE_COL_RE.test(String(name));
@@ -331,17 +359,19 @@ export default function ExplorationOverviewTab({
     // Adaptive KPI Cards Generation
     // -------------------------------------------------------------------------
     const adaptiveKpis = useMemo(() => {
-        if (!profile) return { kpiList: [], healthScore: 100 };
-        const overview = profile.overview || {};
+        const effProfile = hasActiveFilters && filteredProfile ? filteredProfile : profile;
+        if (!effProfile) return { kpiList: [], healthScore: 100 };
+        const effColumns = effProfile.columns || columns;
+        const overview = effProfile.overview || {};
         const totalRows = overview.total_rows ?? 0;
-        const totalCols = overview.total_columns ?? columns.length;
+        const totalCols = overview.total_columns ?? effColumns.length;
         const missingVals = overview.missing_values ?? 0;
         const dupRows = overview.duplicate_rows ?? 0;
         const totalCells = totalRows * totalCols;
         const missingPct = totalCells > 0 ? ((missingVals / totalCells) * 100).toFixed(1) : "0.0";
 
         // Health score from backend (floor, never 100 when any penalty > 0)
-        let healthScore = profile.health?.score ?? overview.health_score;
+        let healthScore = effProfile.health?.score ?? overview.health_score;
         if (healthScore == null) {
             const missingPenalty = Math.min(40, parseFloat(missingPct) * 0.4);
             const dupPenalty = Math.min(25, (overview.duplicate_percentage ?? 0) * 0.25);
@@ -369,7 +399,7 @@ export default function ExplorationOverviewTab({
         const kpiIsAdditive = Boolean(kpiMeasure) && /(?:^|_)(amount|total|revenue|sales|profit|cost|qty|quantity|units|count|volume|spend|balance|salary|income|weight|distance|hours|minutes|seconds|fee|tax)(?:$|_)/i.test(String(kpiMeasure));
         const kpiAgg = measureOverride.aggregation || (kpiIsAdditive ? "sum" : (defaults?.aggregation || "mean"));
         if (kpiMeasure) {
-            const pCol = columns.find((c) => c.column === kpiMeasure);
+            const pCol = effColumns.find((c) => c.column === kpiMeasure);
             const stats = pCol?.statistics;
             const isIntCol = String(pCol?.data_type || "").toLowerCase().includes("int");
             const rawSum = stats?.sum != null
@@ -416,15 +446,18 @@ export default function ExplorationOverviewTab({
             detail: `${totalRows.toLocaleString()} rows across ${totalCols} columns.`
         });
 
-        // KPI 3: Top Category Dominance (never show identifiers or empty 0-row placeholders)
+        // KPI 3: Top Category Dominance (never show identifiers, empty placeholders, or single-value filtered columns)
+        const filteredColSet = new Set(Object.keys(activeFilters || {}));
         const nonIdCatCol =
-            columns.find((c) => {
+            effColumns.find((c) => {
                 if (c.column !== primaryCategoryCol) return false;
+                if (hasActiveFilters && filteredColSet.has(c.column)) return false;
                 const st = String(c.semantic_type || "").toLowerCase();
                 if (st === "identifier" || /(?:^|_)(id|uuid|code|sku)(?:$|_)/i.test(c.column)) return false;
                 return (c.top_values?.[0]?.count || 0) > 0;
             }) ||
-            columns.find((c) => {
+            effColumns.find((c) => {
+                if (hasActiveFilters && filteredColSet.has(c.column)) return false;
                 const st = String(c.semantic_type || "").toLowerCase();
                 if (st !== "categorical" && st !== "boolean") return false;
                 if (/(?:^|_)(id|uuid|code|sku)(?:$|_)/i.test(c.column)) return false;
@@ -452,7 +485,7 @@ export default function ExplorationOverviewTab({
             aggregation: "WEIGHTED PENALTY SCORE",
             columnsUsed: columns.map((c) => c.column),
             rowCountUsed: totalRows,
-            penalties: profile.health?.penalties || [],
+            penalties: effProfile.health?.penalties || [],
             title: "Data health",
             value: `${healthScore}/100`,
             subtitle: `${missingPct}% missing, ${dupRows} duplicates`,
@@ -463,7 +496,7 @@ export default function ExplorationOverviewTab({
         });
 
         return { kpiList, healthScore };
-    }, [profile, columns, primaryMetricCol, primaryCategoryCol, defaults, displayNames, kpiOverrides, activeFilters]);
+    }, [profile, filteredProfile, hasActiveFilters, columns, primaryMetricCol, primaryCategoryCol, defaults, displayNames, kpiOverrides, activeFilters]);
 
     const handleDrilldownClick = useCallback((colName, categoryVal, multiSelect = false) => {
         if (!colName || !categoryVal) return;

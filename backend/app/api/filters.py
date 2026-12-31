@@ -149,13 +149,29 @@ def analyze_filtered_dataset(
         df, _ = load_dataset_safe(file_path, dataset.file_type)
         original_rows = len(df)
 
-        filtered_df = apply_filters(df, request.filters)
+        # Reuse the unified exploration filter engine so KPIs match every chart exactly
+        if request.filters or request.conditions:
+            filtered_df = apply_exploration_filters(df, request.filters or {})
+            if request.conditions:
+                # Apply optional rule-builder conditions if present
+                from app.analytics.exploration_engine import _apply_condition_list
+                try:
+                    filtered_df = _apply_condition_list(filtered_df, request.conditions, request.filter_logic or "AND")
+                except Exception:
+                    pass
+        else:
+            filtered_df = df
 
         if filtered_df.empty:
-            raise HTTPException(
-                status_code=status.HTTP_400_BAD_REQUEST,
-                detail="No records match the selected filter criteria."
-            )
+            return {
+                "dataset_id": dataset.id,
+                "dataset_name": dataset.name,
+                "original_rows": original_rows,
+                "filtered_rows": 0,
+                "filters_applied": request.filters,
+                "profile": None,
+                "advanced_eda": None,
+            }
 
         profile = profile_dataset(filtered_df)
         advanced_eda = generate_advanced_eda(filtered_df)

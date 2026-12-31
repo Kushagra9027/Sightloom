@@ -733,12 +733,14 @@ export default function DistributionsTab({
                                             />
                                             <Tooltip
                                                 contentStyle={{
-                                                    backgroundColor: "#0A0D12",
-                                                    borderColor: "#1F2734",
+                                                    backgroundColor: "var(--surface-raised)",
+                                                    borderColor: "var(--border-strong)",
                                                     borderRadius: 8,
                                                     fontSize: 11,
-                                                    color: "#fff"
+                                                    color: "var(--text)"
                                                 }}
+                                                labelStyle={{ color: "var(--text)", fontWeight: 600 }}
+                                                itemStyle={{ color: "var(--text)" }}
                                                 formatter={(val, name, item) => [
                                                     `${val}% Probability Density (${item.payload.count?.toLocaleString()} obs)`,
                                                     "Density"
@@ -803,12 +805,14 @@ export default function DistributionsTab({
                                             />
                                             <Tooltip
                                                 contentStyle={{
-                                                    backgroundColor: "#0A0D12",
-                                                    borderColor: "#1F2734",
+                                                    backgroundColor: "var(--surface-raised)",
+                                                    borderColor: "var(--border-strong)",
                                                     borderRadius: 8,
                                                     fontSize: 11,
-                                                    color: "#fff"
+                                                    color: "var(--text)"
                                                 }}
+                                                labelStyle={{ color: "var(--text)", fontWeight: 600 }}
+                                                itemStyle={{ color: "var(--text)" }}
                                                 formatter={(val, name, item) => [
                                                     `${val}% observations \u2264 boundary (${item.payload.count?.toLocaleString()} in bin)`,
                                                     "Cumulative"
