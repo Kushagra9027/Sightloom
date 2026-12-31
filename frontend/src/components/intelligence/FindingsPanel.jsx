@@ -75,7 +75,7 @@ const removeBalancedStatParens = (input = "") => {
 };
 
 const formatInlineNumbers = (text = "") =>
-    String(text).replace(/\b(\d{4,})(\.\d+)?\b/g, (match, intPart, decPart = "") => {
+    String(text).replace(/(?<![\d.\-])(\d{4,})(\.\d+)?(?![\d\-])/g, (match, intPart, decPart = "") => {
         const n = Number(intPart);
         if (!Number.isFinite(n)) return match;
         return `${n.toLocaleString("en-US")}${decPart}`;
@@ -84,8 +84,8 @@ const formatInlineNumbers = (text = "") =>
 const humanizeStatText = (raw, { isTitle = false } = {}) => {
     if (!raw) return "";
     let text = removeBalancedStatParens(raw)
-        .replace(/\s*[,;:]?\s*\bz\s*=\s*[-+]?\d+(?:\.\d+)?/gi, "")
-        .replace(/\s*[,;:]?\s*\b(?:V|r|ρ|η)\s*=\s*[-+]?\d+(?:\.\d+)?\)?/gi, "")
+        .replace(/,\s*diverging from the series median by robust(?:\s+z\s*=\s*[-+]?\d+(?:\.\d+)?)?\.?/gi, ", standing out sharply from the typical period level.")
+        .replace(/\bp\s*=\s*0(?:\.0+)?\b/gi, "p < 0.001")
         .replace(/\s+/g, " ")
         .trim();
 

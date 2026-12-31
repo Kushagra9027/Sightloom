@@ -362,9 +362,12 @@ def discover_temporal_patterns(
         findings.append(
             build_structured_finding(
                 finding_id="find_disc_temp_spike",
-                title=f"Temporal {'spike' if best_spike['peak_z'] > 0 else 'drop'} in '{m_col}' near {best_spike['peak_period']} (z = {best_spike['peak_z']})",
+                title=f"Temporal {'spike' if best_spike['peak_z'] > 0 else 'drop'} in '{m_col}' near {best_spike['peak_period']}",
                 category="anomaly",
-                what_happened=f"Period {best_spike['peak_period']} recorded {m_col} = {best_spike['peak_val']:,.2f}, diverging from the series median by robust z = {best_spike['peak_z']}.",
+                what_happened=(
+                    f"Period {best_spike['peak_period']} recorded {best_spike['peak_val']:,.2f} for '{m_col}', "
+                    f"standing out sharply from the typical period level."
+                ),
                 why_interesting="Isolated period shocks can distort aggregate means and correlation trends.",
                 reliability_summary=f"Detected via median/MAD robust scale across {best_spike['periods']} periods.",
                 potential_explanation="Hypothesis: one-time event, batch backfill, or recording anomaly during that period.",

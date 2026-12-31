@@ -315,30 +315,55 @@ def detect_distribution_insights(
                     detector="distribution"
                 ))
 
-        # 3. Outlier Volume & Extremes
+        # 3. Outlier Volume & Extremes (skip low-cardinality columns; use ONE consistent rule for count & %)
         outlier_data = outliers_by_col.get(col_name)
-        if outlier_data:
+        col_distinct = int(df[col_name].dropna().nunique()) if col_name in df.columns else sample_size
+        if outlier_data and col_distinct >= 6:
             iqr_data = outlier_data.get("iqr") or {}
             z_data = outlier_data.get("zscore") or {}
             mad_data = outlier_data.get("mad_zscore") or {}
 
-            extreme_count = outlier_data.get("extreme_count") or iqr_data.get("extreme_outlier_count") or outlier_data.get("outlier_count", 0)
-            extreme_pct = outlier_data.get("extreme_percentage") or iqr_data.get("outlier_percentage") or outlier_data.get("outlier_percentage", 0.0)
-            max_z = outlier_data.get("max_z_score") or z_data.get("max_z_score", 0.0)
-            max_mod_z = outlier_data.get("max_mod_z_score") or mad_data.get("max_modified_z", 0.0)
+            valid_n = int(
+                outlier_data.get("valid_count")
+                or iqr_data.get("valid_count")
+                or (df[col_name].dropna().count() if col_name in df.columns else sample_size)
+                or sample_size
+                or 0
+            )
+            has_outer_fence = (
+                outlier_data.get("extreme_count") is not None
+                or iqr_data.get("extreme_outlier_count") is not None
+            )
+            if has_outer_fence:
+                rule_label = "Tukey's outer 3.0×IQR fence"
+                extreme_count = int(
+                    outlier_data.get("extreme_count")
+                    if outlier_data.get("extreme_count") is not None
+                    else iqr_data.get("extreme_outlier_count", 0)
+                )
+            else:
+                rule_label = "Tukey's 1.5×IQR fence"
+                extreme_count = int(
+                    iqr_data.get("outlier_count")
+                    if iqr_data.get("outlier_count") is not None
+                    else outlier_data.get("outlier_count", 0)
+                )
+            extreme_pct = round((extreme_count / valid_n) * 100.0, 2) if valid_n > 0 else 0.0
+            max_z = float(outlier_data.get("max_z_score") or z_data.get("max_z_score", 0.0) or 0.0)
+            max_mod_z = float(outlier_data.get("max_mod_z_score") or mad_data.get("max_modified_z", 0.0) or 0.0)
 
-            if extreme_pct >= 1.0 or max_z >= 4.0 or max_mod_z >= 4.5:
+            if extreme_count > 0 and (extreme_pct >= 1.0 or max_z >= 4.0 or max_mod_z >= 4.5):
                 effect_mag = min(1.0, (extreme_pct / 10.0) + (max_z / 20.0))
-                conf_label, conf_score = calculate_sample_confidence(sample_size, 0.0, 0.90)
-                score = calculate_importance_score("Anomaly", effect_mag, conf_score, sample_size)
+                conf_label, conf_score = calculate_sample_confidence(valid_n or sample_size, 0.0, 0.90)
+                score = calculate_importance_score("Anomaly", effect_mag, conf_score, valid_n or sample_size)
                 severity = "high" if (extreme_pct >= 3.0 or max_z >= 6.0) else "medium"
 
                 insights.append(InsightItem(
                     id=f"anomaly-outliers-{col_name}",
                     category="Anomaly",
-                    title=f"Significant Outlier Concentration in '{col_name}' ({extreme_count} extreme)",
+                    title=f"Significant Outlier Concentration in '{col_name}' ({extreme_count:,} extreme)",
                     description=(
-                        f"Detected {extreme_count:,} observation(s) ({extreme_pct:.1f}% of records) exceeding Tukey's outer 3.0xIQR fence "
+                        f"Detected {extreme_count:,} observation(s) ({extreme_pct:.2f}% of valid records) exceeding {rule_label} "
                         f"in '{col_name}', with a maximum standard Z-score of {max_z:.1f} and robust modified Z-score of {max_mod_z:.1f}."
                     ),
                     severity=severity,
@@ -348,13 +373,15 @@ def detect_distribution_insights(
                     evidence={
                         "extreme_outlier_count": extreme_count,
                         "extreme_percentage": extreme_pct,
+                        "outlier_rule": rule_label,
+                        "valid_count": valid_n,
                         "max_z_score": max_z,
                         "max_mod_z_score": max_mod_z,
                         "mild_outlier_count": outlier_data.get("outlier_count", 0),
-                        "sample_size": sample_size
+                        "sample_size": valid_n or sample_size
                     },
                     affected_columns=[col_name],
-                    sample_size=sample_size,
+                    sample_size=valid_n or sample_size,
                     limitations=["Statistical anomalies are extreme observations; they do not definitively prove erroneous data entry."],
                     recommended_action="Inspect the top outlier records in exploratory table views to confirm whether they represent genuine high-value events or collection glitches.",
                     detector="anomaly_detector"

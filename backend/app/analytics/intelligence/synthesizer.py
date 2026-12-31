@@ -183,14 +183,17 @@ def build_deterministic_findings(
         elif ev.operation == "anova_test" and m.get("p_value") is not None:
             pval = float(m["p_value"])
             if pval < 0.05:
+                p_str = "p < 0.001" if pval < 0.001 else f"p = {pval:.3f}"
+                f_val = m.get("f_stat")
+                f_str = f"{float(f_val):.2f}" if isinstance(f_val, (int, float)) else str(f_val)
                 score, factors = _score_finding(0.75, min(1.0, 1.0 - pval), 0.85, 0.7, 0.15, 0.85)
                 findings.append(
                     SynthesizedFinding(
                         finding_id=f"find_{ev.evidence_id}",
-                        title=f"Significant cohort separation on {ev.columns_used[1]} by {ev.columns_used[0]} (p = {pval})",
+                        title=f"Notable difference in {ev.columns_used[1]} across {ev.columns_used[0]}",
                         explanation=(
-                            f"One-way ANOVA across {m.get('groups_tested')} cohorts yields F = {m.get('f_stat')} "
-                            f"(p = {pval}), confirming substantial between-group variance relative to within-group noise."
+                            f"Values of {ev.columns_used[1]} differ clearly across {m.get('groups_tested')} {ev.columns_used[0]} groups "
+                            f"(F = {f_str}, {p_str})."
                         ),
                         category="segment_difference",
                         importance_score=score,
