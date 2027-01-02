@@ -509,15 +509,15 @@ export default function ProductCapabilitiesSection() {
                             <div className="space-y-3 pt-2 border-t border-neutral-200/60 dark:border-white/[0.06]">
                                 <div className="grid grid-cols-3 gap-2 sm:gap-3 text-xs">
                                     <div>
-                                        <div className="text-neutral-500 font-mono text-[10px] uppercase">Model Fit (R²)</div>
+                                        <div className="text-neutral-500 font-mono text-[10px] uppercase">Sample Fit (R²)</div>
                                         <div className="text-sm sm:text-base font-bold font-mono text-neutral-900 dark:text-white">{currentProfile.r2}</div>
                                     </div>
                                     <div>
-                                        <div className="text-neutral-500 font-mono text-[10px] uppercase">Confidence Band</div>
+                                        <div className="text-neutral-500 font-mono text-[10px] uppercase">Sample Confidence</div>
                                         <div className="text-sm sm:text-base font-bold font-mono text-emerald-600 dark:text-emerald-400">{currentProfile.confidence}</div>
                                     </div>
                                     <div>
-                                        <div className="text-neutral-500 font-mono text-[10px] uppercase">Residual RMSE</div>
+                                        <div className="text-neutral-500 font-mono text-[10px] uppercase">Sample RMSE</div>
                                         <div className="text-sm sm:text-base font-bold font-mono text-neutral-900 dark:text-white">{currentProfile.rmse}</div>
                                     </div>
                                 </div>

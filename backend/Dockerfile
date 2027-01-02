@@ -30,7 +30,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
 
 # Create dedicated non-root user and persistent directories
 RUN groupadd -r sightloom && useradd -r -g sightloom -d /home/sightloom -s /bin/bash sightloom && \
-    mkdir -p /app/storage/datasets /home/sightloom && \
+    mkdir -p /app/storage/datasets /app/storage/analytics_cache /home/sightloom && \
     chown -R sightloom:sightloom /app /home/sightloom
 
 # Copy Python packages from builder

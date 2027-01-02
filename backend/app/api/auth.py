@@ -1319,6 +1319,59 @@ def delete_my_account(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
+    from pathlib import Path
+    from app.models.ai_usage import AIUsageLog
+    from app.models.chat import ChatMessage, ChatSession
+    from app.models.prediction import PredictionModel
+    from app.services.storage import get_storage_service
+
+    storage = get_storage_service()
+    uid = current_user.id
+
+    # Collect physical files (datasets, trained models + HMAC signatures, analytics cache)
+    user_datasets = db.query(Dataset).filter(Dataset.owner_id == uid).all()
+    user_models = db.query(PredictionModel).filter(PredictionModel.user_id == uid).all()
+    dataset_ids = [d.id for d in user_datasets]
+
+    for ds in user_datasets:
+        if ds.stored_path:
+            try:
+                storage.delete_file(ds.stored_path)
+            except Exception as exc:
+                logger.warning(f"Failed deleting dataset file '{ds.stored_path}': {exc}")
+
+    for mdl in user_models:
+        if mdl.artifact_storage_key:
+            try:
+                storage.delete_file(mdl.artifact_storage_key)
+                storage.delete_file(f"{mdl.artifact_storage_key}.sig")
+            except Exception as exc:
+                logger.warning(f"Failed deleting model artifact '{mdl.artifact_storage_key}': {exc}")
+
+    # Purge cached analytics parquet/json files for user's datasets
+    cache_dir = Path("/app/storage/analytics_cache")
+    if cache_dir.exists() and dataset_ids:
+        for ds_id in dataset_ids:
+            for cached_file in cache_dir.glob(f"*{ds_id}*"):
+                try:
+                    cached_file.unlink(missing_ok=True)
+                except Exception:
+                    pass
+
+    # Explicit relational cascade (guaranteed on both SQLite and PostgreSQL)
+    session_ids = [
+        s.id for s in db.query(ChatSession).filter(ChatSession.user_id == uid).all()
+    ]
+    if session_ids:
+        db.query(ChatMessage).filter(ChatMessage.session_id.in_(session_ids)).delete(synchronize_session=False)
+    db.query(ChatSession).filter(ChatSession.user_id == uid).delete(synchronize_session=False)
+    db.query(AIUsageLog).filter(AIUsageLog.user_id == uid).delete(synchronize_session=False)
+    db.query(PredictionModel).filter(PredictionModel.user_id == uid).delete(synchronize_session=False)
+    db.query(PredictionJob).filter(PredictionJob.user_id == uid).delete(synchronize_session=False)
+    db.query(Dataset).filter(Dataset.owner_id == uid).delete(synchronize_session=False)
+    db.query(Workspace).filter(Workspace.owner_id == uid).delete(synchronize_session=False)
+    db.query(UserLoginRecord).filter(UserLoginRecord.user_id == uid).delete(synchronize_session=False)
+
     db.delete(current_user)
     db.commit()
     response.delete_cookie("sightloom_refresh_token", path="/")

@@ -225,7 +225,8 @@ def test_grounding_rejects_upload_and_every_answer_states_metric_filters_rows(or
     bad_upload = "Please upload a dataset first so I can calculate North revenue."
     assert not verify_chat_explanation_grounding(bad_upload, res, plan=plan, question="Revenue for the North region")
 
-    text = explain_execution_result("Revenue for the North region", plan, res)
+    with patch("app.analytics.assistant.result_formatter.get_provider_router", return_value=SimpleNamespace(is_globally_enabled=lambda: False)):
+        text = explain_execution_result("Revenue for the North region", plan, res)
     low = text.lower()
     assert "metric" in low and "revenue" in low
     assert "filters applied" in low and "north" in low

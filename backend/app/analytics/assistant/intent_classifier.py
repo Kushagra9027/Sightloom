@@ -36,7 +36,7 @@ DATASET_UPLOAD_RESPONSE = (
     "#### Automated Ingestion & Profiling:\n"
     "- **Semantic Type Classification:** Automatically detects numeric metrics, categorical dimensions, datetime series, boolean flags, and unique identifiers.\n"
     "- **Data Quality Audits:** Pre-calculates null counts, duplicate records, distinct values, and data health scores.\n"
-    "- **Privacy & Security:** Data remains strictly within your tenant workspace; no external model training is performed.\n\n"
+    "- **Privacy & Security:** Datasets remain isolated within your tenant workspace; see the Privacy Policy for AI provider details.\n\n"
     "To begin, upload a dataset from the **Datasets** page, then ask analytical questions here!"
 )
 

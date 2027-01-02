@@ -223,13 +223,19 @@ export default function SignupPage() {
                             />
                             <span className="text-xs text-neutral-700 dark:text-neutral-300 leading-snug font-medium">
                                 I agree to the{" "}
-                                <span className="text-neutral-950 dark:text-white font-semibold hover:underline">
+                                <Link
+                                    to="/terms"
+                                    className="text-neutral-950 dark:text-white font-semibold underline hover:text-sky-600 dark:hover:text-sky-400"
+                                >
                                     Terms of Service
-                                </span>{" "}
+                                </Link>{" "}
                                 and{" "}
-                                <span className="text-neutral-950 dark:text-white font-semibold hover:underline">
+                                <Link
+                                    to="/privacy"
+                                    className="text-neutral-950 dark:text-white font-semibold underline hover:text-sky-600 dark:hover:text-sky-400"
+                                >
                                     Privacy Policy
-                                </span>
+                                </Link>
                                 .
                             </span>
                         </label>

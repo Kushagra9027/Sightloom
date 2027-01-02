@@ -1354,21 +1354,12 @@ export default function ChatMessagesPanel({
                                                         <div className="flex items-center justify-between gap-2 px-2 py-0.5">
                                                             <div className="min-w-0">
                                                                 <div className="text-[12px] font-semibold text-neutral-900 dark:text-white truncate leading-tight">
-                                                                    {isPremiumUser ? "Sightloom Pro" : "Sightloom Pro"}
+                                                                    Sightloom Public Beta
                                                                 </div>
                                                                 <div className="text-[10.5px] text-neutral-500 dark:text-[#8E96A4] truncate">
-                                                                    {isPremiumUser ? "5× daily limit active" : "5× limits · Pro models"}
+                                                                    Free plan &middot; All router models included
                                                                 </div>
                                                             </div>
-                                                            {!isPremiumUser && (
-                                                                <button
-                                                                    type="button"
-                                                                    onClick={() => setMenuView("upgrade")}
-                                                                    className="shrink-0 rounded-full border border-neutral-300 dark:border-white/[0.18] bg-neutral-100 dark:bg-white/[0.08] hover:bg-neutral-200 dark:hover:bg-white/[0.15] px-2.5 py-0.5 text-[11px] font-semibold text-neutral-900 dark:text-white transition cursor-pointer"
-                                                                >
-                                                                    Upgrade
-                                                                </button>
-                                                            )}
                                                         </div>
                                                     </div>
                                                 )}
@@ -1420,43 +1411,8 @@ export default function ChatMessagesPanel({
 
                                                         <div className="border-t border-neutral-200/80 dark:border-white/[0.08] pt-1.5 px-1 flex items-center justify-between text-[11px]">
                                                             <span className="text-neutral-500 dark:text-[#8E96A4]">
-                                                                {isPremiumUser ? "Sightloom Pro (5×)" : "Free Tier"} · {sessionPromptsCount} sent
+                                                                Free Public Beta &middot; {sessionPromptsCount} sent
                                                             </span>
-                                                            {!isPremiumUser && (
-                                                                <button
-                                                                    type="button"
-                                                                    onClick={() => setMenuView("upgrade")}
-                                                                    className="font-semibold text-sky-600 dark:text-[#38BDF8] hover:underline cursor-pointer"
-                                                                >
-                                                                    Upgrade
-                                                                </button>
-                                                            )}
-                                                        </div>
-                                                    </div>
-                                                )}
-
-                                                {menuView === "upgrade" && (
-                                                    <div className="p-2.5 space-y-2">
-                                                        <div className="flex items-center justify-between px-0.5">
-                                                            <button
-                                                                type="button"
-                                                                onClick={() => setMenuView("models")}
-                                                                className="inline-flex items-center gap-1 text-[11.5px] font-medium text-neutral-500 dark:text-[#9CA3AF] hover:text-neutral-900 dark:hover:text-white cursor-pointer"
-                                                            >
-                                                                <ArrowLeft className="w-3 h-3" />
-                                                                <span>Back</span>
-                                                            </button>
-                                                            <span className="text-[11px] font-semibold text-neutral-900 dark:text-white">
-                                                                Sightloom Pro
-                                                            </span>
-                                                        </div>
-
-                                                        <p className="px-1 text-[11px] text-neutral-600 dark:text-[#9CA3AF] leading-relaxed">
-                                                            5× daily quota plus Sightloom Pro 120B, Gemini 3.5 Pro, Claude Opus 4.5 &amp; Sonnet 4.5.
-                                                        </p>
-                                                        <div className="border-t border-neutral-200/80 dark:border-white/[0.08] pt-1.5 px-1 flex items-center justify-between text-[10.5px] text-neutral-500 dark:text-[#8E96A4]">
-                                                            <span>Resets in {resetCountdown}</span>
-                                                            <span className="font-mono">00:00 UTC</span>
                                                         </div>
                                                     </div>
                                                 )}

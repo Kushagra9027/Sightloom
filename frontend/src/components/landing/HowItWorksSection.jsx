@@ -186,15 +186,15 @@ export default function HowItWorksSection({ onGetStartedClick }) {
 
                                             {idx === 1 && (
                                                 <div className="flex items-center justify-between text-[10.5px]">
-                                                    <span className="text-neutral-600 dark:text-neutral-300">Correlation Scan</span>
-                                                    <span className="text-violet-600 dark:text-violet-400 font-semibold">r = +0.82 · Verified</span>
+                                                    <span className="text-neutral-600 dark:text-neutral-300">Correlation Scan (Sample)</span>
+                                                    <span className="text-violet-600 dark:text-violet-400 font-semibold">r = +0.82</span>
                                                 </div>
                                             )}
 
                                             {idx === 2 && (
                                                 <div className="flex items-center justify-between text-[10.5px]">
-                                                    <span className="text-neutral-600 dark:text-neutral-300">Forecast Engine</span>
-                                                    <span className="text-emerald-600 dark:text-emerald-400 font-semibold">95.8% CI Active</span>
+                                                    <span className="text-neutral-600 dark:text-neutral-300">Forecast Engine (Sample)</span>
+                                                    <span className="text-emerald-600 dark:text-emerald-400 font-semibold">95.8% CI Preview</span>
                                                 </div>
                                             )}
                                         </div>

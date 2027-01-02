@@ -183,7 +183,7 @@ export default function LandingHero({ onDiscoverClick }) {
                         <span className="hidden sm:inline text-neutral-300 dark:text-white/15">•</span>
                         <span className="flex items-center gap-1.5">
                             <ShieldCheck className="w-3.5 h-3.5 text-emerald-600 dark:text-emerald-400/80 shrink-0" />
-                            <span>Zero Public LLM Training</span>
+                            <span>Tenant-Isolated Analytics</span>
                         </span>
                         <span className="hidden sm:inline text-neutral-300 dark:text-white/15">•</span>
                         <span className="flex items-center gap-1.5">

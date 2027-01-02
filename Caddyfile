@@ -1,0 +1,20 @@
+# Sightloom Caddy Reverse Proxy & Automatic HTTPS Configuration
+# Set SITE_DOMAIN in .env (e.g. "app.sightloom.ai" for automatic Let's Encrypt TLS,
+# or ":80" / "http://localhost" for local HTTP smoke checks).
+
+{$SITE_DOMAIN::80} {
+	encode gzip zstd
+
+	header {
+		Strict-Transport-Security "max-age=31536000; includeSubDomains; preload"
+		X-Content-Type-Options "nosniff"
+		Referrer-Policy "strict-origin-when-cross-origin"
+	}
+
+	reverse_proxy frontend:8080 {
+		header_up Host {host}
+		header_up X-Real-IP {remote_host}
+		header_up X-Forwarded-For {remote_host}
+		header_up X-Forwarded-Proto {scheme}
+	}
+}

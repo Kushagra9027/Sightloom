@@ -9,10 +9,8 @@ services:
     shm_size: 256mb
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-postgres}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-6789}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}
       POSTGRES_DB: ${POSTGRES_DB:-datavyn_db}
-    ports:
-      - "${POSTGRES_HOST_PORT:-5433}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -49,7 +47,8 @@ services:
     healthcheck:
       disable: true
     environment:
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-6789}@postgres:5432/${POSTGRES_DB:-datavyn_db}
+      ENVIRONMENT: ${ENVIRONMENT:-production}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/${POSTGRES_DB:-datavyn_db}
       STORAGE_DIR: /app/storage/datasets
     networks:
       - sightloom_network
@@ -72,8 +71,10 @@ services:
       migrate:
         condition: service_completed_successfully
     environment:
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-6789}@postgres:5432/${POSTGRES_DB:-datavyn_db}
+      ENVIRONMENT: ${ENVIRONMENT:-production}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/${POSTGRES_DB:-datavyn_db}
       STORAGE_DIR: /app/storage/datasets
+      TRUSTED_PROXY_IPS: ${TRUSTED_PROXY_IPS:-["127.0.0.1","10.0.0.0/8","172.16.0.0/12","192.168.0.0/16"]}
       CORS_ORIGINS: ${CORS_ORIGINS:-["http://localhost","http://localhost:80","http://localhost:5173","http://127.0.0.1:5173"]}
       HTTP_PROXY: ${HTTP_PROXY:-}
       HTTPS_PROXY: ${HTTPS_PROXY:-}
@@ -81,8 +82,6 @@ services:
       http_proxy: ${HTTP_PROXY:-}
       https_proxy: ${HTTPS_PROXY:-}
       no_proxy: ${NO_PROXY:-localhost,127.0.0.1,postgres,backend,worker,frontend}
-    ports:
-      - "8000:8000"
     volumes:
       - dataset_storage:/app/storage/datasets
       - analytics_cache:/app/storage/analytics_cache
@@ -114,7 +113,8 @@ services:
       backend:
         condition: service_healthy
     environment:
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-6789}@postgres:5432/${POSTGRES_DB:-datavyn_db}
+      ENVIRONMENT: ${ENVIRONMENT:-production}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD is required}@postgres:5432/${POSTGRES_DB:-datavyn_db}
       STORAGE_DIR: /app/storage/datasets
       HTTP_PROXY: ${HTTP_PROXY:-}
       HTTPS_PROXY: ${HTTPS_PROXY:-}
@@ -155,7 +155,11 @@ services:
         condition: service_healthy
     ports:
       - "${FRONTEND_PORT:-5173}:8080"
-      - "80:8080"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -q -O /dev/null http://127.0.0.1:8080/health || exit 1"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
     networks:
       - sightloom_network
     deploy:
@@ -163,6 +167,28 @@ services:
         limits:
           cpus: "1.0"
           memory: 512M
+
+  # ===========================================================================
+  # 6. Caddy HTTPS Reverse Proxy
+  # ===========================================================================
+  caddy:
+    image: caddy:2-alpine
+    container_name: sightloom_caddy
+    restart: unless-stopped
+    depends_on:
+      frontend:
+        condition: service_healthy
+    environment:
+      SITE_DOMAIN: ${SITE_DOMAIN:-:80}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks:
+      - sightloom_network
 
 # =============================================================================
 # Persistent Storage Volumes & Networks
@@ -174,6 +200,10 @@ volumes:
     name: sightloom_dataset_storage
   analytics_cache:
     name: sightloom_analytics_cache
+  caddy_data:
+    name: sightloom_caddy_data
+  caddy_config:
+    name: sightloom_caddy_config
 
 networks:
   sightloom_network:

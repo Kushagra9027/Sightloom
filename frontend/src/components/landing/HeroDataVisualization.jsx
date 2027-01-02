@@ -679,28 +679,28 @@ export default function HeroDataVisualization({ className = "" }) {
                     </p>
                 </div>
 
-                {/* Primary Metric: Prominent but Clean & Uncluttered */}
+                {/* Primary Metric: Sample Demo Preview */}
                 <div className="flex items-center gap-6 sm:gap-9">
                     <div className="text-right space-y-0.5">
                         <div className="text-[11px] font-medium tracking-wider uppercase text-neutral-500 dark:text-neutral-400 font-sans">
-                            Model Alignment
+                            Sample Alignment
                         </div>
                         <div className="text-xl sm:text-2xl font-extrabold text-neutral-950 dark:text-white tracking-tight font-sans flex items-center justify-end gap-2 tabular-nums">
                             <span>94.8%</span>
                             <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[11px] font-bold text-emerald-700 dark:text-[#22B879] bg-emerald-500/10 font-sans tabular-nums">
-                                ▲ +4.2%
+                                Sample
                             </span>
                         </div>
                     </div>
                     <div className="hidden sm:block w-px h-8 bg-neutral-200 dark:bg-white/[0.08]" />
                     <div className="hidden sm:block text-right space-y-0.5">
                         <div className="text-[11px] font-medium tracking-wider uppercase text-neutral-500 dark:text-neutral-400 font-sans">
-                            Prediction Velocity
+                            Sample Velocity
                         </div>
                         <div className="text-xl sm:text-2xl font-extrabold text-neutral-950 dark:text-white tracking-tight font-sans flex items-center justify-end gap-1.5 tabular-nums">
                             <span>0.964</span>
                             <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-neutral-900/5 dark:bg-white/[0.06] text-neutral-600 dark:text-neutral-300 font-sans">
-                                R²
+                                Sample R²
                             </span>
                         </div>
                     </div>

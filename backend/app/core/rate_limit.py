@@ -1,3 +1,4 @@
+import ipaddress
 import time
 import threading
 from typing import Dict, List, Optional, Tuple
@@ -73,6 +74,25 @@ class SlidingWindowRateLimiter:
 limiter = SlidingWindowRateLimiter()
 
 
+def _is_trusted_proxy(direct_ip: str, trusted_entries: List[str]) -> bool:
+    if not direct_ip or not trusted_entries:
+        return False
+    if direct_ip in trusted_entries:
+        return True
+    try:
+        addr = ipaddress.ip_address(direct_ip)
+    except ValueError:
+        return False
+    for entry in trusted_entries:
+        try:
+            net = ipaddress.ip_network(entry.strip(), strict=False)
+            if addr in net:
+                return True
+        except ValueError:
+            continue
+    return False
+
+
 class RateLimitDependency:
     """
     FastAPI dependency for endpoint-level rate limiting.
@@ -88,11 +108,15 @@ class RateLimitDependency:
     async def __call__(self, request: Request):
         from app.core.config import settings
 
-        # Extract client IP; trust X-Forwarded-For ONLY from explicitly configured proxies
+        # Extract client IP; trust X-Forwarded-For / X-Real-IP ONLY from configured proxy IPs/CIDRs
         direct_ip = request.client.host if request.client else "unknown"
         forwarded_for = request.headers.get("X-Forwarded-For")
-        if forwarded_for and direct_ip in settings.TRUSTED_PROXY_IPS:
-            client_ip = forwarded_for.split(",")[0].strip()
+        real_ip = request.headers.get("X-Real-IP")
+        if _is_trusted_proxy(direct_ip, list(settings.TRUSTED_PROXY_IPS or [])) and (forwarded_for or real_ip):
+            if forwarded_for:
+                client_ip = forwarded_for.split(",")[0].strip()
+            else:
+                client_ip = str(real_ip).strip()
         else:
             client_ip = direct_ip
 

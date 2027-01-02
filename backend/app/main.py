@@ -41,11 +41,15 @@ try:
 except Exception as _mig_err:
     logger.warning(f"Startup preferences_json migration warning: {_mig_err}")
 
+_is_prod = str(settings.ENVIRONMENT).lower() == "production"
 app = FastAPI(
     title="SIGHTLOOM API",
     description="Commercial AI-Powered Business Intelligence Platform",
     version="1.0.0",
-    debug=settings.DEBUG
+    debug=settings.DEBUG,
+    docs_url=None if _is_prod else "/docs",
+    redoc_url=None if _is_prod else "/redoc",
+    openapi_url=None if _is_prod else "/openapi.json",
 )
 
 # -----------------------------------------------------------------------------

@@ -15,6 +15,8 @@ const ResetPasswordPage = lazyWithRetry(() => import("./pages/ResetPasswordPage"
 const OAuthCallbackPage = lazyWithRetry(() => import("./pages/OAuthCallbackPage"));
 const Dashboard = lazyWithRetry(() => import("./pages/Dashboard"));
 const LandingPage = lazyWithRetry(() => import("./pages/LandingPage"));
+const TermsPage = lazyWithRetry(() => import("./pages/TermsPage"));
+const PrivacyPage = lazyWithRetry(() => import("./pages/PrivacyPage"));
 const NotFoundPage = lazyWithRetry(() => import("./pages/NotFoundPage"));
 const DevComponentsPage = lazyWithRetry(() => import("./pages/DevComponentsPage"));
 const DevDesignPage = lazyWithRetry(() => import("./pages/DevDesignPage"));
@@ -62,9 +64,11 @@ export default function App() {
                                     <Route path="/oauth/callback/:provider" element={<OAuthCallbackPage />} />
                                     <Route path="/oauth/callback" element={<OAuthCallbackPage />} />
 
-                                    {/* Public Landing Page */}
+                                    {/* Public Landing & Legal Routes */}
                                     <Route path="/" element={<LandingPage />} />
                                     <Route path="/landing" element={<LandingPage />} />
+                                    <Route path="/terms" element={<TermsPage />} />
+                                    <Route path="/privacy" element={<PrivacyPage />} />
 
                                     {/* Protected Application Workspace Routes */}
                                     <Route

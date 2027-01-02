@@ -1,4 +1,5 @@
 import React from "react";
+import { Link } from "react-router-dom";
 import SightloomLogo from "../common/SightloomLogo";
 import AuthThemeToggle from "../auth/AuthThemeToggle";
 
@@ -127,30 +128,30 @@ export default function LandingFooter({ onScrollToSection }) {
                             </ul>
                         </div>
 
-                        {/* Security & Data */}
+                        {/* Security & Legal */}
                         <div className="space-y-3">
                             <div className="text-[11px] font-mono uppercase font-bold text-neutral-900 dark:text-white tracking-wider">
-                                Sovereignty
+                                Trust &amp; Legal
                             </div>
                             <ul className="space-y-2">
                                 <li>
-                                    <span className="text-neutral-600 dark:text-neutral-400">
-                                        Private Sandbox
-                                    </span>
+                                    <Link to="/terms" className="text-neutral-600 dark:text-neutral-400 hover:text-neutral-950 dark:hover:text-white transition">
+                                        Terms of Service
+                                    </Link>
+                                </li>
+                                <li>
+                                    <Link to="/privacy" className="text-neutral-600 dark:text-neutral-400 hover:text-neutral-950 dark:hover:text-white transition">
+                                        Privacy Policy
+                                    </Link>
+                                </li>
+                                <li>
+                                    <a href="mailto:support@sightloom.ai" className="text-neutral-600 dark:text-neutral-400 hover:text-neutral-950 dark:hover:text-white transition">
+                                        support@sightloom.ai
+                                    </a>
                                 </li>
                                 <li>
                                     <span className="text-neutral-600 dark:text-neutral-400">
-                                        Zero Public LLM Training
-                                    </span>
-                                </li>
-                                <li>
-                                    <span className="text-neutral-600 dark:text-neutral-400">
-                                        HMAC-SHA256 Auth
-                                    </span>
-                                </li>
-                                <li>
-                                    <span className="text-neutral-600 dark:text-neutral-400">
-                                        HttpOnly Cookies
+                                        HttpOnly Cookie Auth
                                     </span>
                                 </li>
                             </ul>
