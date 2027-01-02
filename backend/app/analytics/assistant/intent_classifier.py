@@ -87,7 +87,8 @@ def has_schema_column_mention(text: str, schema_cols: List[str]) -> bool:
 
 def classify_user_intent(
     question: str,
-    schema_info: Optional[Dict[str, Any]] = None
+    schema_info: Optional[Dict[str, Any]] = None,
+    recent_messages: Optional[List[Dict[str, Any]]] = None,
 ) -> Tuple[UserIntent, Optional[str]]:
     """
     Deterministically resolves user intent before analytical query planning.
@@ -247,43 +248,52 @@ def classify_user_intent(
     # -------------------------------------------------------------------------
     # Priority 7: Analytical Query Evaluation
     # -------------------------------------------------------------------------
+    from app.analytics.assistant.plan_semantics import has_schema_value_mention
+
     schema_cols = extract_schema_column_names(schema_info or {})
     has_column_match = has_schema_column_mention(q_lower, schema_cols)
+    has_value_match = has_schema_value_mention(q_lower, schema_info)
 
     # Explicit analytical verbs / operations (including common typos & conversational follow-ups)
     analytical_keywords = [
         # Aggregations / Descriptive
         r"\b(average|avg|mean|sum|total|median|min|minimum|max|maximum|count|how many|std|standard deviation|variance|performance|compare|comparison)\b",
-        r"\b(revenu\w*|sales|amount|units?|sold|sell|order\s+val\w*|order\s+vla\w*|aov|profit\w*|margin\w*|roi|rate|percentage|pct)\b",
+        r"\b(revenu\w*|sales|amount|units?|qty|quantity|sold|sell|order\s+val\w*|order\s+vla\w*|aov|profit\w*|margin\w*|roi|rate|percentage|percent|pct|share|shares|proportion)\b",
         # Distributions & Outliers
         r"\b(outlier|outliers|anomal\w*|distribution|quantile|quantiles|percentile|percentiles|iqr|histogram)\b",
         # Relationships
         r"\b(correlat\w*|relationship|association|co-vari\w*|affect\w*|impact\w*|influence\w*)\b",
         # Rankings & Observations
-        r"\b(top|highest|peak|bottom|lowest|least|best|worst|leading|most|slowest|fastest|longest|shortest|declin\w*|falling|dropping|returned|return|churn|converted)\b",
+        r"\b(top|highest|peak|bottom|lowest|least|fewest|fewer|best|worst|leading|most|slowest|fastest|longest|shortest|declin\w*|falling|dropping|shrink\w*|shrank|shrunk|contract\w*|grew|grow\w*|returned|return|churn|converted)\b",
         r"\b(observations?|values?|records?|rows?|orders?|customers?|drivers?|cases?|instances?)\b",
-        # Thresholds & Filters
-        r"\b(greater than|less than|exceeds?|more than|above|below|threshold|between)\b",
-        r"\b(filter|where|condition)\b",
-        r"\b(\>|\<|\>\=|\<\=|\=\=)\b",
+        # Thresholds, Nulls & Exclusions
+        r"\b(greater than|less than|fewer than|exceeds?|more than|above|below|under|over|threshold|between|taking)\b",
+        r"\b(filter|where|condition|excluding|exclude|except|without|other than|not|only|empty|blank|null)\b",
+        r"\b(with\s+no|has\s+no|have\s+no|no\s+[a-z][a-z0-9_]*)\b",
+        r"\b(\>|\<|\>\=|\<\=|\=\=|\!\=)\b",
         # Categorical & Grouping
         r"\b(group by|grouped by|breakdown|break down|per |across|by category|category proportions|value counts)\b",
         # Quality
         r"\b(missing|null|duplicate|duplicates|duplicated|distinct|unique count)\b",
-        # Time Series
+        # Time Series & Explicit Period / Year / Quarter / Month mentions
         r"\b(trend|trends|monthly|daily|yearly|quarterly|month|quarter|year|week|period over period|over time)\b",
+        r"\b(19\d{2}|20\d{2})\b",
+        r"\b(q[1-4]|january|february|march|april|may|june|july|august|september|october|november|december)\b",
         # Summaries & Business Health
         r"\b(overview|summarize|summary|explore|recommend|recommendation|insights)\b",
         r"how\s+(?:is|are)\s+(?:my|the|our)?\s*(?:business|sales|revenue|company|store|performance|data)\s+doing",
         r"overall\s+(?:status|health|performance)",
         # Affirmative & follow-up replies (resolved against conversation history in query_planner)
         r"^(yeah|yes|yep|yup|sure|ok|okay|ok\s+do\s+it|do\s+it|go\s+ahead|please\s+do|proceed|run\s+it)[!?.]*$",
-        r"^(and\s+(?:for|in|about)|what\s+about|how\s+about)\b",
+        r"^(and\s+(?:for|in|about|by)|what\s+about|how\s+about)\b",
     ]
 
     has_analytic_keyword = any(re.search(kw, q_lower) for kw in analytical_keywords)
+    has_followup_history = bool(recent_messages) and bool(
+        re.search(r"\b(only|excluding|except|without|instead|share|percentage|by\s+[a-z_]+)\b", q_lower)
+    )
 
-    if has_column_match or has_analytic_keyword:
+    if has_column_match or has_value_match or has_analytic_keyword or has_followup_history:
         return (UserIntent.ANALYTICAL_QUERY, None)
 
     # -------------------------------------------------------------------------

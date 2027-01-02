@@ -75,10 +75,16 @@ def _build_sanitized_history(session: ChatSession, exclude_msg_id: Any = None) -
         key=lambda m: (getattr(m, "created_at", None) or 0, str(getattr(m, "id", ""))),
     )
     prior = [m for m in ordered if m.id != exclude_msg_id][-6:]
-    return [
-        {"role": m.role, "content": disarm_prompt_injections(str(m.content or ""))}
-        for m in prior
-    ]
+    out: List[dict] = []
+    for m in prior:
+        entry: Dict[str, Any] = {
+            "role": m.role,
+            "content": disarm_prompt_injections(str(m.content or "")),
+        }
+        if m.role == "assistant" and isinstance(getattr(m, "query_plan", None), dict):
+            entry["query_plan"] = m.query_plan
+        out.append(entry)
+    return out
 
 
 def get_cached_dataset_and_schema(dataset: Dataset, storage) -> Tuple[Any, dict]:
@@ -320,6 +326,7 @@ def ask_dataset_question(
 
     # 10. Query Execution & Explanation
     if not is_valid:
+        resolved_plan = plan
         execution_result = ExecutionResult(
             operation=plan.operation.value,
             columns_used=[],
@@ -660,6 +667,7 @@ def send_conversation_message(
     ]
 
     if not is_valid:
+        resolved_plan = plan
         execution_result = ExecutionResult(
             operation=plan.operation.value,
             columns_used=[],

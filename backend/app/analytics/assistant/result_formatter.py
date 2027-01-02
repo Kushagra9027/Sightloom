@@ -15,7 +15,7 @@ Your objective is to provide a clear, concise, conversational, and direct answer
 
 OPERATIONAL RULES:
 1. FACTUAL GROUNDING: Rely ONLY on the numerical metrics, counts, percentages, and data points provided in the evidence. Never fabricate, extrapolate, or invent numerical values.
-2. CONVERSATIONAL & DIRECT: Give the direct answer first in plain English. Speak like a smart BI partner talking with a colleague. Follow up with 2-3 key takeaways, business context, or next steps.
+2. CONVERSATIONAL & DIRECT: Give the direct answer first in plain English. Speak like a smart BI partner talking with a colleague. Follow up with 2-3 key takeaways, business context, or next steps. Always explicitly name the metric, applied filters (or "None"), and row count analyzed.
 3. CAUSALITY vs CORRELATION: If describing relationships, strictly use non-causal terms like "associated with", "correlated with", "co-varies with". NEVER use causal assertions ("causes", "leads to", "drives", "impacts"). Always include verified correlation coefficients and sample sizes from evidence. If an identifier notice is present in the evidence, remind the user that identifier codes reflect numbering/indexing rather than a genuine business relationship.
 4. OUTLIERS & ANOMALIES: Explain statistical bounds neutrally without making assumptions of fraud or errors.
 5. FORMATTING: Use markdown styling (bolding, lists) for high readability.
@@ -108,7 +108,16 @@ def _format_filter_summary(plan: StructuredQueryPlan) -> List[str]:
     parts: List[str] = []
     for f in (getattr(plan, "filters", None) or []):
         op = f.operator.value if hasattr(f.operator, "value") else str(f.operator)
-        parts.append(f"{f.column} {op} {f.value}")
+        if op == "is_null":
+            parts.append(f"{f.column} is empty")
+        elif op == "not_null":
+            parts.append(f"{f.column} is not empty")
+        else:
+            parts.append(f"{f.column} {op} {f.value}")
+    dr = getattr(plan, "date_range", None)
+    if isinstance(dr, dict) and (dr.get("start") or dr.get("end")):
+        col_lbl = dr.get("column") or getattr(plan, "time_column", None) or "date"
+        parts.append(f"{col_lbl}: {dr.get('start') or '...'} to {dr.get('end') or '...'}")
     return parts
 
 
@@ -123,11 +132,13 @@ def build_evidence_payload(
     safe_insights = [sanitize_untrusted_text(str(ins), 200) for ins in (result.formatted_insights or [])[:10]]
     filter_list = _format_filter_summary(plan)
     op_label = _OP_LABELS.get(str(result.operation).lower(), str(result.operation).replace("_", " ").lower())
+    metric_label = getattr(plan, "target_column", None) or result.metric_name or op_label
     return {
         "user_question": sanitize_untrusted_text(question, max_length=300),
         "analysis_type": op_label,
+        "metric": sanitize_untrusted_text(str(metric_label), 64),
         "columns_analyzed": [sanitize_untrusted_text(str(c), 64) for c in (result.columns_used or [])],
-        "applied_filters": [sanitize_untrusted_text(str(f), 80) for f in filter_list],
+        "applied_filters": [sanitize_untrusted_text(str(f), 80) for f in filter_list] if filter_list else ["None"],
         "group_by": [sanitize_untrusted_text(str(g), 64) for g in (getattr(plan, "group_by", None) or [])],
         "aggregation": plan.aggregation.value if getattr(plan, "aggregation", None) else None,
         "time_granularity": plan.time_granularity.value if getattr(plan, "time_granularity", None) else None,
@@ -282,11 +293,20 @@ def generate_deterministic_explanation(
         for extra in result.formatted_insights[1:]:
             lines.append(f"- {extra}")
 
-    filter_parts = _format_filter_summary(plan)
-    if filter_parts:
-        lines.append(f"\n**Filters applied:** {', '.join(filter_parts)}")
+    op_label = _OP_LABELS.get(str(result.operation).lower(), str(result.operation).replace("_", " ").lower())
+    metric_col = getattr(plan, "target_column", None)
+    if metric_col:
+        metric_desc = f"{op_label} of `{metric_col}`"
+    elif result.metric_name:
+        metric_desc = str(result.metric_name)
+    else:
+        metric_desc = op_label
 
-    lines.append(f"\n*Analysis based on {result.row_count_analyzed:,} records.*")
+    filter_parts = _format_filter_summary(plan)
+    filter_desc = ", ".join(filter_parts) if filter_parts else "None"
+    lines.append(f"\n**Metric:** {metric_desc}")
+    lines.append(f"**Filters applied:** {filter_desc}")
+    lines.append(f"*Analysis based on {result.row_count_analyzed:,} records.*")
     return "\n".join(lines)
 
 

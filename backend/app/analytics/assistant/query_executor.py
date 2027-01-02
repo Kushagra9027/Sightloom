@@ -43,10 +43,26 @@ def apply_safe_filters(df: pd.DataFrame, plan: StructuredQueryPlan) -> pd.DataFr
     Applies declarative filter conditions using safe boolean masking.
     No code execution (no eval, no exec, no SQL string construction).
     """
-    if not plan.filters:
-        return df
-
     filtered_df = df
+
+    # Apply explicit date_range if provided
+    dr = getattr(plan, "date_range", None)
+    if isinstance(dr, dict) and dr.get("column") and dr["column"] in filtered_df.columns:
+        from app.analytics.date_parser import parse_dates_smart
+        dt_series, _fmt = parse_dates_smart(filtered_df[dr["column"]])
+        if dr.get("start"):
+            filtered_df = filtered_df[dt_series >= pd.Timestamp(str(dr["start"]))]
+            dt_series = dt_series.loc[filtered_df.index]
+        if dr.get("end"):
+            end_str = str(dr["end"])
+            end_dt = pd.Timestamp(end_str)
+            if len(end_str) == 10:
+                end_dt = end_dt + pd.Timedelta(days=1) - pd.Timedelta(microseconds=1)
+            filtered_df = filtered_df[dt_series <= end_dt]
+
+    if not plan.filters:
+        return filtered_df
+
     for flt in plan.filters:
         col = flt.column
         if col not in filtered_df.columns:
@@ -82,6 +98,22 @@ def apply_safe_filters(df: pd.DataFrame, plan: StructuredQueryPlan) -> pd.DataFr
                     filtered_df = filtered_df[dt_series.dt.date == target_dt.date()]
                 continue
 
+            if op in (FilterOperator.IS_NULL, "is_null"):
+                if pd.api.types.is_object_dtype(series) or pd.api.types.is_string_dtype(series):
+                    null_mask = series.isna() | (series.astype(str).str.strip().str.lower().isin({"", "nan", "none", "null", "na"}))
+                else:
+                    null_mask = series.isna()
+                filtered_df = filtered_df[null_mask]
+                continue
+
+            if op in (FilterOperator.NOT_NULL, "not_null"):
+                if pd.api.types.is_object_dtype(series) or pd.api.types.is_string_dtype(series):
+                    null_mask = series.isna() | (series.astype(str).str.strip().str.lower().isin({"", "nan", "none", "null", "na"}))
+                else:
+                    null_mask = series.isna()
+                filtered_df = filtered_df[~null_mask]
+                continue
+
             if op in (FilterOperator.EQ, "=="):
                 # Try numeric comparison if series is numeric
                 if pd.api.types.is_numeric_dtype(series):
@@ -95,7 +127,7 @@ def apply_safe_filters(df: pd.DataFrame, plan: StructuredQueryPlan) -> pd.DataFr
                     num_val = float(val) if not isinstance(val, (int, float)) else val
                     filtered_df = filtered_df[series != num_val]
                 else:
-                    filtered_df = filtered_df[series.astype(str).str.lower() != str(val).lower()]
+                    filtered_df = filtered_df[series.fillna("").astype(str).str.lower() != str(val).lower()]
 
             elif op in (FilterOperator.GT, ">"):
                 num_val = float(val)
@@ -117,6 +149,11 @@ def apply_safe_filters(df: pd.DataFrame, plan: StructuredQueryPlan) -> pd.DataFr
                 if isinstance(val, (list, tuple, set)):
                     str_vals = [str(v).lower() for v in val]
                     filtered_df = filtered_df[series.astype(str).str.lower().isin(str_vals)]
+
+            elif op in (FilterOperator.NOT_IN, "not_in"):
+                if isinstance(val, (list, tuple, set)):
+                    str_vals = [str(v).lower() for v in val]
+                    filtered_df = filtered_df[~series.fillna("").astype(str).str.lower().isin(str_vals)]
 
             elif op in (FilterOperator.CONTAINS, "contains"):
                 filtered_df = filtered_df[
@@ -184,9 +221,21 @@ def execute_query_plan(df: pd.DataFrame, plan: StructuredQueryPlan) -> Execution
             metric_name = f"non_null_count_{target_col}"
             formatted_insights.append(f"There are {cnt:,} non-null records in '{target_col}'.")
         else:
-            summary_metric = row_count
-            metric_name = "total_records"
-            formatted_insights.append(f"There are {row_count:,} total records matching the criteria.")
+            if getattr(plan, "show_shares", False) and len(df) > 0 and (plan.filters or getattr(plan, "date_range", None)):
+                share_pct = round((row_count / len(df)) * 100.0, 2)
+                summary_metric = share_pct
+                metric_name = "filtered_share_pct"
+                data_points = [
+                    {"label": "Matching subset", "count": row_count, "share_pct": share_pct, "value": share_pct},
+                    {"label": "Other records", "count": len(df) - row_count, "share_pct": round(100.0 - share_pct, 2), "value": round(100.0 - share_pct, 2)},
+                ]
+                formatted_insights.append(
+                    f"Matching records account for {share_pct:.2f}% ({row_count:,} of {len(df):,} total records)."
+                )
+            else:
+                summary_metric = row_count
+                metric_name = "total_records"
+                formatted_insights.append(f"There are {row_count:,} total records matching the criteria.")
 
     elif op in (
         AnalyticalOperation.SUM,
@@ -223,7 +272,21 @@ def execute_query_plan(df: pd.DataFrame, plan: StructuredQueryPlan) -> Execution
             val = None
             if op == AnalyticalOperation.SUM:
                 val = float(series.sum())
-                formatted_insights.append(f"The total sum of '{target_col}' is {val:,.2f}.")
+                if getattr(plan, "show_shares", False) and (plan.filters or getattr(plan, "date_range", None)):
+                    full_series = pd.to_numeric(df[target_col], errors="coerce").dropna()
+                    full_series = full_series[~np.isinf(full_series)]
+                    full_tot = float(full_series.sum()) if len(full_series) else 0.0
+                    share_pct = round((val / full_tot) * 100.0, 2) if full_tot != 0 else 0.0
+                    val = share_pct
+                    data_points = [
+                        {"label": "Selected subset", "total": round(float(series.sum()), 2), "share_pct": share_pct, "value": share_pct},
+                        {"label": "Remainder", "total": round(full_tot - float(series.sum()), 2), "share_pct": round(100.0 - share_pct, 2), "value": round(100.0 - share_pct, 2)},
+                    ]
+                    formatted_insights.append(
+                        f"Selected '{target_col}' ({float(series.sum()):,.2f}) accounts for {share_pct:.2f}% of total '{target_col}' ({full_tot:,.2f})."
+                    )
+                else:
+                    formatted_insights.append(f"The total sum of '{target_col}' is {val:,.2f}.")
             elif op == AnalyticalOperation.MEAN:
                 val = float(series.mean())
                 formatted_insights.append(f"The average (mean) of '{target_col}' is {val:,.2f}.")
@@ -292,28 +355,37 @@ def execute_query_plan(df: pd.DataFrame, plan: StructuredQueryPlan) -> Execution
         total_rows = len(df)
         pct = round((threshold_count / total_rows) * 100.0, 2) if total_rows > 0 else 0.0
 
-        summary_metric = threshold_count
-        metric_name = f"threshold_count_{target_col or 'records'}"
+        summary_metric = pct if getattr(plan, "show_shares", False) else threshold_count
+        metric_name = f"threshold_{'share_pct' if getattr(plan, 'show_shares', False) else 'count'}_{target_col or 'records'}"
 
         data_points = []
         for idx, row in working_df.head(limit).iterrows():
             val = row[target_col] if target_col and target_col in working_df.columns else None
-            if isinstance(val, (int, float, np.number)) and not math.isnan(val):
-                val = round(float(val), 4)
+            if pd.isna(val):
+                val = None
+            elif isinstance(val, (int, float, np.number)):
+                val = None if (math.isnan(float(val)) or math.isinf(float(val))) else round(float(val), 4)
             data_points.append({
                 "observation": f"Record #{idx + 1}",
-                target_col or "record": val if val is not None else f"Record {idx + 1}",
-                "value": val if isinstance(val, (int, float)) else 1
+                target_col or "record": val,
+                "value": val if isinstance(val, (int, float)) else (1 if val is None else val)
             })
 
         filter_desc = " "
         if plan.filters:
-            f = plan.filters[0]
-            f_op = f.operator.value if hasattr(f.operator, "value") else str(f.operator)
-            filter_desc = f" where '{f.column}' {f_op} {f.value} "
+            f_parts = []
+            for f in plan.filters:
+                f_op = f.operator.value if hasattr(f.operator, "value") else str(f.operator)
+                if f_op == "is_null":
+                    f_parts.append(f"'{f.column}' is empty")
+                elif f_op == "not_null":
+                    f_parts.append(f"'{f.column}' is not empty")
+                else:
+                    f_parts.append(f"'{f.column}' {f_op} {f.value}")
+            filter_desc = f" where {', '.join(f_parts)} "
 
         formatted_insights.append(
-            f"Found {threshold_count:,} records ({pct}% of dataset){filter_desc}matching the threshold criteria."
+            f"Found {threshold_count:,} records ({pct}% of dataset){filter_desc}matching the criteria."
         )
 
     elif op in (AnalyticalOperation.UNIQUE_COUNT, AnalyticalOperation.DISTINCT_SUMMARY):
@@ -491,6 +563,7 @@ def execute_query_plan(df: pd.DataFrame, plan: StructuredQueryPlan) -> Execution
             # Sort
             ascending = (plan.sort_order == "asc")
             agg_df = agg_df.sort_values(by=metric_col_name, ascending=ascending)
+            total_sum = float(agg_df[metric_col_name].sum()) if agg_func_str in ("sum", "count") else 0.0
             top_slice = agg_df.head(limit)
 
             for _, row in top_slice.iterrows():
@@ -498,19 +571,29 @@ def execute_query_plan(df: pd.DataFrame, plan: StructuredQueryPlan) -> Execution
                 for g in group_cols:
                     dp[g] = str(row[g])
                 val = row[metric_col_name]
-                dp[metric_col_name] = round(float(val), 2) if isinstance(val, (int, float)) and not math.isnan(val) else val
-                dp["value"] = dp[metric_col_name]
+                num_v = round(float(val), 2) if isinstance(val, (int, float)) and not math.isnan(val) else val
+                dp[metric_col_name] = num_v
+                dp["value"] = num_v
+                if total_sum > 0 and isinstance(num_v, (int, float)) and (getattr(plan, "show_shares", False) or agg_func_str in ("sum", "count")):
+                    dp["share_pct"] = round((float(val) / total_sum) * 100.0, 2)
                 data_points.append(dp)
 
             metric_name = metric_col_name
             if data_points:
                 top = data_points[0]
-                summary_metric = top[metric_col_name]
-                top_group_str = " / ".join([f"{g}={top[g]}" for g in group_cols])
-                order_label = "lowest" if ascending else "highest"
-                formatted_insights.append(
-                    f"The {order_label} group is {top_group_str} with {top[metric_col_name]:,}."
-                )
+                if getattr(plan, "show_shares", False) and "share_pct" in top:
+                    summary_metric = top["share_pct"]
+                    top_group_str = " / ".join([f"{g}={top[g]}" for g in group_cols])
+                    formatted_insights.append(
+                        f"{top_group_str} accounts for the largest share at {top['share_pct']:.2f}% ({top[metric_col_name]:,})."
+                    )
+                else:
+                    summary_metric = top[metric_col_name]
+                    top_group_str = " / ".join([f"{g}={top[g]}" for g in group_cols])
+                    order_label = "lowest" if ascending else "highest"
+                    formatted_insights.append(
+                        f"The {order_label} group is {top_group_str} with {top[metric_col_name]:,}."
+                    )
 
     # 6. Correlation Analysis (Universal Schema-Agnostic Engine)
     elif op == AnalyticalOperation.CORRELATION:

@@ -132,7 +132,13 @@ def validate_query_plan(
                     )
         else:
             col_series = df[resolved_plan.target_column]
-            if not pd.api.types.is_numeric_dtype(col_series):
+            has_null_filter = any(
+                f.operator in (FilterOperator.IS_NULL, FilterOperator.NOT_NULL, "is_null", "not_null")
+                for f in (resolved_plan.filters or [])
+            )
+            if not pd.api.types.is_numeric_dtype(col_series) and not (
+                resolved_plan.operation == AnalyticalOperation.THRESHOLD_COUNT and has_null_filter
+            ):
                 # Try soft numeric coercion check
                 non_null = col_series.dropna()
                 if len(non_null) > 0:
@@ -201,8 +207,24 @@ def validate_query_plan(
             sanitized_filters.append(QueryFilter(
                 column=f_col,
                 operator=f.operator,
-                value=f.value
+                value=None if f.operator in (FilterOperator.IS_NULL, FilterOperator.NOT_NULL, "is_null", "not_null") else f.value
             ))
         resolved_plan.filters = sanitized_filters
+
+    # 9. Validate optional date_range
+    if getattr(resolved_plan, "date_range", None):
+        dr = dict(resolved_plan.date_range or {})
+        dr_col = dr.get("column")
+        resolved_dr_col = resolve_column_name(dr_col, valid_cols_str) if dr_col else None
+        if not resolved_dr_col:
+            for col in valid_cols:
+                if pd.api.types.is_datetime64_any_dtype(df[col]) or infer_semantic_type(df[col]) == "datetime":
+                    resolved_dr_col = str(col)
+                    break
+        if resolved_dr_col:
+            dr["column"] = resolved_dr_col
+            resolved_plan.date_range = dr
+        else:
+            resolved_plan.date_range = None
 
     return True, None, resolved_plan

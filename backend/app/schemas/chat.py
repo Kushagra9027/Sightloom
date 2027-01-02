@@ -85,6 +85,8 @@ class FilterOperator(str, Enum):
     IN = "in"
     NOT_IN = "not_in"
     CONTAINS = "contains"
+    IS_NULL = "is_null"
+    NOT_NULL = "not_null"
 
 
 class TimeGranularity(str, Enum):
@@ -144,9 +146,17 @@ class StructuredQueryPlan(BaseModel):
         None,
         description="Time bucket interval (day, week, month, quarter, year)"
     )
+    date_range: Optional[Dict[str, Optional[str]]] = Field(
+        default=None,
+        description="Optional inclusive date range filter {'column': col_or_null, 'start': 'YYYY-MM-DD'|null, 'end': 'YYYY-MM-DD'|null}"
+    )
     comparison_columns: Optional[List[str]] = Field(
         default=None,
         description="Additional columns for correlation or multi-metric comparison"
+    )
+    show_shares: bool = Field(
+        default=False,
+        description="Whether grouped/filtered outputs should compute percentage share of total"
     )
     confidence: float = Field(
         1.0,
