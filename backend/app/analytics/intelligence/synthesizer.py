@@ -8,6 +8,7 @@ from pydantic import BaseModel, ConfigDict, Field
 from sqlalchemy.orm import Session
 
 from app.analytics.insights.evidence_sanitizer import sanitize_evidence_dict, sanitize_untrusted_text
+from app.analytics.insights.scoring import is_structural_or_identifier_association
 from app.analytics.intelligence.evidence_verifier import (
     verify_narrative,
     verify_synthesized_findings,
@@ -125,38 +126,53 @@ def build_deterministic_findings(
         if ev.operation == "correlation_association":
             top_rels = m.get("top_relationships") or []
             if top_rels:
-                top = top_rels[0]
+                id_set = set(s.identifier_columns or [])
+                prioritized_rels = [
+                    rel for rel in top_rels
+                    if not is_structural_or_identifier_association(
+                        [rel.get("col_a", ""), rel.get("col_b", "")],
+                        category="relationship",
+                        identifier_cols=id_set,
+                    )
+                ]
+                selected_rels = prioritized_rels[:2] if prioritized_rels else [top_rels[0]]
+                top = selected_rels[0]
                 strength = abs(float(top.get("strength") or 0.0))
                 if strength >= 0.45:
-                    score, factors = _score_finding(
-                        magnitude=min(1.0, strength),
-                        stat_ev=min(1.0, strength + 0.1),
-                        conf_w=0.85,
-                        novelty=0.75,
-                        dq_impact=0.2,
-                        usefulness=0.9,
-                    )
-                    findings.append(
-                        SynthesizedFinding(
-                            finding_id=f"find_{ev.evidence_id}",
-                            title=f"Notable association between {top['col_a']} and {top['col_b']} ({top['metric']} = {top['strength']})",
-                            explanation=(
-                                f"Pairwise screening shows {top['col_a']} and {top['col_b']} exhibit a "
-                                f"{'strong' if strength >= 0.7 else 'moderate'} {top['metric']} association "
-                                f"of {top['strength']}. Because correlation is observational, causality is not implied."
-                            ),
-                            category="relationship",
-                            importance_score=score,
-                            ranking_factors=factors,
-                            confidence="high" if ev.sample_size >= 30 else "medium",
-                            epistemic_status="observed_fact",
-                            relevant_columns=[top["col_a"], top["col_b"]],
-                            evidence_references=[ev.evidence_id],
-                            verified_metrics={"metric": top["metric"], "strength": top["strength"]},
-                            suggested_follow_up=f"Inspect scatter or cohort breakdown of {top['col_a']} vs {top['col_b']}.",
-                            limitations=ev.limitations or ["Observational association does not prove causation."],
+                    for rel_idx, rel in enumerate(selected_rels):
+                        rel_strength = abs(float(rel.get("strength") or 0.0))
+                        if rel_strength < 0.45:
+                            continue
+                        score, factors = _score_finding(
+                            magnitude=min(1.0, rel_strength),
+                            stat_ev=min(1.0, rel_strength + 0.1),
+                            conf_w=0.85,
+                            novelty=0.75,
+                            dq_impact=0.2,
+                            usefulness=0.9,
                         )
-                    )
+                        suffix = "" if rel_idx == 0 else f"_{rel_idx}"
+                        findings.append(
+                            SynthesizedFinding(
+                                finding_id=f"find_{ev.evidence_id}{suffix}",
+                                title=f"Notable association between {rel['col_a']} and {rel['col_b']} ({rel['metric']} = {rel['strength']})",
+                                explanation=(
+                                    f"Pairwise screening shows {rel['col_a']} and {rel['col_b']} exhibit a "
+                                    f"{'strong' if rel_strength >= 0.7 else 'moderate'} {rel['metric']} association "
+                                    f"of {rel['strength']}. Because correlation is observational, causality is not implied."
+                                ),
+                                category="relationship",
+                                importance_score=score,
+                                ranking_factors=factors,
+                                confidence="high" if ev.sample_size >= 30 else "medium",
+                                epistemic_status="observed_fact",
+                                relevant_columns=[rel["col_a"], rel["col_b"]],
+                                evidence_references=[ev.evidence_id],
+                                verified_metrics={"metric": rel["metric"], "strength": rel["strength"]},
+                                suggested_follow_up=f"Inspect scatter or cohort breakdown of {rel['col_a']} vs {rel['col_b']}.",
+                                limitations=ev.limitations or ["Observational association does not prove causation."],
+                            )
+                        )
                 elif top:
                     score, factors = _score_finding(0.25, 0.35, 0.75, 0.45, 0.1, 0.55)
                     findings.append(

@@ -395,4 +395,7 @@ export const uploadDataset = (workspaceId, formData, onUploadProgress) =>
         onUploadProgress
     });
 
+export const loadSampleDataset = (workspaceId) =>
+    API.post(`/datasets/sample/${workspaceId}`);
+
 export default API;

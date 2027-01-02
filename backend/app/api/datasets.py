@@ -37,6 +37,12 @@ from app.schemas.ai_insights import (
 from app.schemas.dataset import DatasetResponse
 from app.schemas.insights import DatasetInsightsResponse
 from app.schemas.exploration import ExploreQueryRequest, ExploreQueryResponse
+import threading as _threading
+
+from app.analytics.analytics_cache import (
+    get_profile_job_status,
+    set_profile_job_status,
+)
 from app.analytics.exploration_engine import execute_exploration_query, invalidate_dataset_exploration_cache
 from app.services.ai_cache import (
     generate_dataset_cache_key,
@@ -92,6 +98,51 @@ def validate_file_signature(file_path: Path, extension: str) -> bool:
         return False
 
 
+_LARGE_DATASET_ROWS = 25000
+_LARGE_DATASET_BYTES = 3 * 1024 * 1024
+_SAMPLE_DATASET_FILE = Path(__file__).resolve().parents[1] / "analytics" / "sample_data" / "retail_orders_sample.csv"
+_PROFILE_THREADS_LOCK = _threading.Lock()
+_ACTIVE_PROFILE_THREADS: Dict[int, _threading.Thread] = {}
+
+
+def _run_background_profile_worker(
+    workspace_id: int,
+    dataset_id: int,
+    dataset_name: str,
+    file_path: str,
+    file_type: Optional[str] = None,
+    df_copy: Any = None,
+) -> None:
+    """Computes full statistical profile in the background with staged progress updates."""
+    try:
+        set_profile_job_status(workspace_id, dataset_id, "running", 15, "Reading and validating dataset columns...")
+        if df_copy is None:
+            df_copy, _ = load_dataset_safe(Path(file_path), file_type or "csv", dataset_id=dataset_id)
+        set_profile_job_status(workspace_id, dataset_id, "running", 50, "Computing distributions and column health metrics...")
+        profile = profile_dataset(df_copy)
+        set_profile_job_status(workspace_id, dataset_id, "running", 88, "Caching statistical profile...")
+        result = {
+            "dataset_id": dataset_id,
+            "dataset_name": dataset_name,
+            **profile,
+        }
+        set_cached_analytics(workspace_id, dataset_id, file_path, "profile", result)
+        set_profile_job_status(workspace_id, dataset_id, "ready", 100, "Profile ready")
+    except Exception as err:
+        logger.debug(f"Background profile failed for dataset {dataset_id}: {err}")
+        set_profile_job_status(
+            workspace_id,
+            dataset_id,
+            "failed",
+            0,
+            "Profiling failed",
+            error="Unable to compute statistical profile for this dataset.",
+        )
+    finally:
+        with _PROFILE_THREADS_LOCK:
+            _ACTIVE_PROFILE_THREADS.pop(dataset_id, None)
+
+
 def _warm_upload_caches(
     workspace_id: int,
     dataset_id: int,
@@ -100,21 +151,13 @@ def _warm_upload_caches(
     df_copy: Any,
 ) -> None:
     """Warm core profile analytics cache asynchronously right after upload commits."""
-    try:
-        profile = profile_dataset(df_copy)
-        set_cached_analytics(
-            workspace_id,
-            dataset_id,
-            file_path,
-            "profile",
-            {
-                "dataset_id": dataset_id,
-                "dataset_name": dataset_name,
-                **profile,
-            },
-        )
-    except Exception as err:
-        logger.debug(f"Background cache warm skipped for dataset {dataset_id}: {err}")
+    _run_background_profile_worker(
+        workspace_id=workspace_id,
+        dataset_id=dataset_id,
+        dataset_name=dataset_name,
+        file_path=file_path,
+        df_copy=df_copy,
+    )
 
 
 @router.post(
@@ -345,6 +388,131 @@ def upload_dataset(
         file.file.close()
 
 
+@router.post(
+    "/sample/{workspace_id}",
+    response_model=DatasetResponse,
+    status_code=status.HTTP_201_CREATED,
+    dependencies=[
+        Depends(RateLimitDependency(
+            max_requests=settings.RATE_LIMIT_UPLOAD_MAX,
+            window_seconds=settings.RATE_LIMIT_UPLOAD_WINDOW_SEC,
+            key_prefix="dataset_upload"
+        ))
+    ],
+)
+def load_sample_dataset(
+    workspace_id: int,
+    background_tasks: BackgroundTasks,
+    current_user: User = Depends(get_current_user),
+    db: Session = Depends(get_db),
+):
+    """
+    Loads the bundled Retail Orders sample dataset into the user's workspace in one click.
+    Enforces verified email, workspace ownership, rate limits, and plan quotas cleanly.
+    """
+    require_verified_email(current_user)
+    enforce_user_rate_limit(
+        "upload",
+        settings.RATE_LIMIT_UPLOAD_MAX,
+        settings.RATE_LIMIT_UPLOAD_WINDOW_SEC,
+        user_id=current_user.id,
+    )
+    workspace = get_verified_workspace(workspace_id, current_user, db)
+
+    if not _SAMPLE_DATASET_FILE.is_file():
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Sample dataset bundle is unavailable on the server.",
+        )
+
+    existing_sample = (
+        db.query(Dataset)
+        .filter(
+            Dataset.workspace_id == workspace.id,
+            Dataset.owner_id == current_user.id,
+            Dataset.original_filename == "retail_orders_sample.csv",
+        )
+        .first()
+    )
+    if existing_sample is not None:
+        return existing_sample
+
+    from app.core.plans import enforce_limit
+    current_ds_count = int(
+        db.query(Dataset).filter(Dataset.owner_id == current_user.id).count()
+    )
+    enforce_limit(current_user, "datasets", used=current_ds_count + 1, db=db)
+
+    sample_size = int(_SAMPLE_DATASET_FILE.stat().st_size)
+    current_used_bytes = int(
+        db.query(func.coalesce(func.sum(Dataset.size_bytes), 0)).filter(Dataset.owner_id == current_user.id).scalar() or 0
+    )
+    enforce_limit(current_user, "storage_bytes", used=current_used_bytes + sample_size, db=db)
+
+    storage = get_storage_service()
+    temp_key = None
+    committed_key = None
+    try:
+        with _SAMPLE_DATASET_FILE.open("rb") as src:
+            temp_key, saved_size = storage.store_stream(
+                file_obj=src,
+                extension=".csv",
+                max_bytes=max(sample_size + 1024, 1024 * 1024),
+            )
+        staged_path = storage.get_accessible_path(temp_key)
+        df, _ = load_dataset_safe(staged_path, ".csv")
+        committed_key = storage.commit_file(temp_key)
+
+        dataset = Dataset(
+            name="Retail Orders Sample",
+            original_filename="retail_orders_sample.csv",
+            stored_path=committed_key,
+            file_type="csv",
+            size_bytes=saved_size,
+            row_count=len(df),
+            column_count=len(df.columns),
+            columns=[{"name": str(col), "dtype": str(df[col].dtype)} for col in df.columns],
+            workspace_id=workspace.id,
+            owner_id=current_user.id,
+        )
+        db.add(dataset)
+        db.commit()
+        db.refresh(dataset)
+
+        try:
+            committed_abs = storage.get_accessible_path(committed_key)
+            background_tasks.add_task(
+                _warm_upload_caches,
+                dataset.workspace_id,
+                dataset.id,
+                dataset.name,
+                str(committed_abs),
+                df.copy(),
+            )
+        except Exception:
+            pass
+
+        return dataset
+    except HTTPException:
+        if temp_key and storage.exists(temp_key):
+            storage.delete_file(temp_key)
+        if committed_key and storage.exists(committed_key):
+            storage.delete_file(committed_key)
+        db.rollback()
+        raise
+    except Exception as err:
+        logger.error(f"Failed to load sample dataset: {err}", exc_info=True)
+        if temp_key and storage.exists(temp_key):
+            storage.delete_file(temp_key)
+        if committed_key and storage.exists(committed_key):
+            storage.delete_file(committed_key)
+        db.rollback()
+        raise HTTPException(
+            status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
+            detail="Unable to load the sample dataset right now.",
+        )
+
+
 @router.get("/", response_model=List[DatasetResponse])
 def get_datasets(
     current_user: User = Depends(get_current_user),
@@ -366,11 +534,13 @@ def get_datasets(
 def get_dataset_profile(
     dataset_id: int,
     refresh: bool = False,
+    background: bool = False,
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db)
 ):
     """
     Generates dataset profiling analytics for an authorized dataset.
+    Large files (or background=true) run asynchronously and return live progress until ready.
     """
     dataset = get_verified_dataset(dataset_id, current_user, db)
     storage = get_storage_service()
@@ -384,8 +554,57 @@ def get_dataset_profile(
         if cached_profile is not None:
             return {
                 **cached_profile,
+                "status": "ready",
+                "progress": 100,
+                "stage": "Profile ready",
                 "_cached": True,
                 "_latency_ms": hit_latency
+            }
+
+        is_large = (
+            background
+            or int(dataset.row_count or 0) >= _LARGE_DATASET_ROWS
+            or int(dataset.size_bytes or 0) >= _LARGE_DATASET_BYTES
+        )
+        if is_large:
+            job = get_profile_job_status(dataset.workspace_id, dataset.id)
+            stale_or_missing = (
+                not job
+                or job.get("status") not in ("pending", "running")
+                or (time.time() - float(job.get("updated_at") or 0)) > 180
+            )
+            if stale_or_missing:
+                job = set_profile_job_status(
+                    dataset.workspace_id,
+                    dataset.id,
+                    "running",
+                    10,
+                    "Queued background statistical profiling...",
+                )
+                with _PROFILE_THREADS_LOCK:
+                    existing_t = _ACTIVE_PROFILE_THREADS.get(dataset.id)
+                    if existing_t is None or not existing_t.is_alive():
+                        worker = _threading.Thread(
+                            target=_run_background_profile_worker,
+                            args=(
+                                dataset.workspace_id,
+                                dataset.id,
+                                dataset.name,
+                                str(file_path),
+                                dataset.file_type,
+                            ),
+                            daemon=True,
+                        )
+                        _ACTIVE_PROFILE_THREADS[dataset.id] = worker
+                        worker.start()
+            return {
+                "dataset_id": dataset.id,
+                "dataset_name": dataset.name,
+                "status": job.get("status", "running"),
+                "progress": int(job.get("progress", 10)),
+                "stage": job.get("stage", "Profiling dataset..."),
+                "_cached": False,
+                "_background": True,
             }
 
         start_time = time.perf_counter()
@@ -398,8 +617,12 @@ def get_dataset_profile(
             **profile
         }
         set_cached_analytics(dataset.workspace_id, dataset.id, file_path, "profile", result)
+        set_profile_job_status(dataset.workspace_id, dataset.id, "ready", 100, "Profile ready")
         return {
             **result,
+            "status": "ready",
+            "progress": 100,
+            "stage": "Profile ready",
             "_cached": False,
             "_latency_ms": round((time.perf_counter() - start_time) * 1000, 2)
         }

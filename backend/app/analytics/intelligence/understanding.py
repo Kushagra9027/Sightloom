@@ -15,6 +15,7 @@ from app.analytics.dataset_understanding import (
     compute_dataset_capabilities,
 )
 from app.analytics.insights.evidence_sanitizer import is_sensitive_column_name, sanitize_untrusted_text
+from app.analytics.insights.scoring import semantic_column_priority_delta
 from app.analytics.profiling import profile_dataset
 from app.schemas.intelligence import (
     ColumnUnderstanding,
@@ -182,12 +183,12 @@ def _build_column_understandings(
         if name in structural.identifier_columns or name in structural.constant_columns:
             imp = 0.15
         elif stype == "numeric":
-            imp = 0.82 - min(0.4, miss_pct / 100.0)
+            imp = 0.80 - min(0.4, miss_pct / 100.0) + semantic_column_priority_delta(name, stype)
         elif stype in ("temporal", "datetime"):
             imp = 0.85 - min(0.3, miss_pct / 100.0)
         elif stype in ("categorical", "boolean", "binary"):
             card_penalty = 0.25 if uniq > max(30, row_count * 0.6) else 0.0
-            imp = max(0.2, 0.75 - card_penalty - min(0.3, miss_pct / 100.0))
+            imp = max(0.15, 0.74 - card_penalty - min(0.3, miss_pct / 100.0) + semantic_column_priority_delta(name, stype))
 
         ai_desc = ai_descriptions.get(name)
         if ai_desc:

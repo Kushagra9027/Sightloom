@@ -15,20 +15,22 @@ import {
     ShieldCheck
 } from "lucide-react";
 import DatasetPickerState from "./DatasetPickerState";
-import GlobalFilterDrawer from "./GlobalFilterDrawer";
-import CommandPalette from "./CommandPalette";
-import ShortcutSheetModal from "./ShortcutSheetModal";
-import ExplorationOverviewTab from "./ExplorationOverviewTab";
 import SectionErrorBoundary from "../common/SectionErrorBoundary";
-import HowCalculatedDrawer from "./HowCalculatedDrawer";
 import PalettePopover from "./PalettePopover";
-import ParseWarningsDrawer from "./ParseWarningsDrawer";
-import DataProfileTab from "./DataProfileTab";
-import DistributionsTab from "./DistributionsTab";
-import RelationshipsTab from "./RelationshipsTab";
-import TrendsTab from "./TrendsTab";
-import ComparisonsTab from "./ComparisonsTab";
-import DataQualityTab from "./DataQualityTab";
+import lazyWithRetry from "../../utils/lazyWithRetry";
+
+const GlobalFilterDrawer = lazyWithRetry(() => import("./GlobalFilterDrawer"));
+const CommandPalette = lazyWithRetry(() => import("./CommandPalette"));
+const ShortcutSheetModal = lazyWithRetry(() => import("./ShortcutSheetModal"));
+const HowCalculatedDrawer = lazyWithRetry(() => import("./HowCalculatedDrawer"));
+const ParseWarningsDrawer = lazyWithRetry(() => import("./ParseWarningsDrawer"));
+const ExplorationOverviewTab = lazyWithRetry(() => import("./ExplorationOverviewTab"));
+const DataProfileTab = lazyWithRetry(() => import("./DataProfileTab"));
+const DistributionsTab = lazyWithRetry(() => import("./DistributionsTab"));
+const RelationshipsTab = lazyWithRetry(() => import("./RelationshipsTab"));
+const TrendsTab = lazyWithRetry(() => import("./TrendsTab"));
+const ComparisonsTab = lazyWithRetry(() => import("./ComparisonsTab"));
+const DataQualityTab = lazyWithRetry(() => import("./DataQualityTab"));
 import { useExplorationsStore } from "../../hooks/useExplorationsStore";
 import { useTheme } from "../../context/ThemeContext";
 import { usePalette } from "../../context/PaletteContext";
@@ -80,6 +82,7 @@ export default function ExplorationsWorkspace({
     advancedEda,
     insightsData,
     loading = false,
+    profileProgress = null,
     onRefresh,
     onOpenUpload,
     onAskFollowUp
@@ -1053,33 +1056,62 @@ export default function ExplorationsWorkspace({
             <div className="flex items-start gap-3.5 w-full min-w-0">
                 <div className="flex-1 min-w-0">
             {loading && !profile ? (
-                <div className="py-20 flex flex-col items-center justify-center text-xs text-[var(--text-muted)] space-y-3">
+                <div className="py-20 flex flex-col items-center justify-center text-xs text-[var(--text-muted)] space-y-3 max-w-md mx-auto">
                     <div className="w-6 h-6 rounded-full border-2 border-[var(--border-strong)] border-t-[var(--accent)] animate-spin" />
-                    <span>Loading dataset profile...</span>
+                    {profileProgress ? (
+                        <div className="w-full space-y-2 text-center">
+                            <div className="flex items-center justify-between text-[11px] font-mono">
+                                <span className="truncate pr-2">{profileProgress.stage || "Profiling dataset..."}</span>
+                                <span className="tabular-nums font-semibold text-[var(--text)]">{profileProgress.progress}%</span>
+                            </div>
+                            <div
+                                role="progressbar"
+                                aria-valuenow={profileProgress.progress}
+                                aria-valuemin={0}
+                                aria-valuemax={100}
+                                className="h-2 w-full rounded-full bg-neutral-200/70 dark:bg-white/[0.08] overflow-hidden"
+                            >
+                                <div
+                                    className="h-full rounded-full bg-gradient-to-r from-blue-500 to-sky-400 transition-all duration-300"
+                                    style={{ width: `${Math.max(8, Math.min(100, profileProgress.progress || 0))}%` }}
+                                />
+                            </div>
+                        </div>
+                    ) : (
+                        <span>Loading dataset profile...</span>
+                    )}
                 </div>
             ) : (
                 <div className="relative w-full">
                     {visitedTabs.has("overview") && (
                         <div className={activeTab === "overview" ? "block" : "hidden"}>
-                            <SectionErrorBoundary label="Overview" resetKey={`overview-${selectedId}`}>
-                                <ExplorationOverviewTab
-                                    datasetId={selectedId}
-                                    profile={profile}
-                                    advancedEda={advancedEda}
-                                    insightsData={insightsData}
-                                    activeFilters={combinedFilters}
-                                    crossFilter={crossFilter}
-                                    onCrossFilter={toggleCrossFilter}
-                                    onApplyFilter={(col, val) => toggleCrossFilter(col, Array.isArray(val) ? val[0] : val, false)}
-                                    onClearFilters={handleClearAllWithUndo}
-                                    onFilteredRowCountChange={setFilteredRowCount}
-                                    kpiOverrides={kpiOverrides}
-                                    onUpdateKpiOverride={updateKpiOverride}
-                                    onNavigateTab={handleTabChange}
-                                    onAskFollowUp={onAskFollowUp}
-                                    onNotify={showToast}
-                                />
-                            </SectionErrorBoundary>
+                            <Suspense
+                                fallback={
+                                    <div className="min-h-[420px] rounded-[var(--radius-xl)] border border-[var(--border)] bg-[var(--surface)] flex items-center justify-center text-xs text-[var(--text-muted)]">
+                                        Loading overview...
+                                    </div>
+                                }
+                            >
+                                <SectionErrorBoundary label="Overview" resetKey={`overview-${selectedId}`}>
+                                    <ExplorationOverviewTab
+                                        datasetId={selectedId}
+                                        profile={profile}
+                                        advancedEda={advancedEda}
+                                        insightsData={insightsData}
+                                        activeFilters={combinedFilters}
+                                        crossFilter={crossFilter}
+                                        onCrossFilter={toggleCrossFilter}
+                                        onApplyFilter={(col, val) => toggleCrossFilter(col, Array.isArray(val) ? val[0] : val, false)}
+                                        onClearFilters={handleClearAllWithUndo}
+                                        onFilteredRowCountChange={setFilteredRowCount}
+                                        kpiOverrides={kpiOverrides}
+                                        onUpdateKpiOverride={updateKpiOverride}
+                                        onNavigateTab={handleTabChange}
+                                        onAskFollowUp={onAskFollowUp}
+                                        onNotify={showToast}
+                                    />
+                                </SectionErrorBoundary>
+                            </Suspense>
                         </div>
                     )}
 
@@ -1314,6 +1346,8 @@ export default function ExplorationsWorkspace({
             </div>
 
             {/* Parse Warnings & Dataset Fix Drawer */}
+            <Suspense fallback={null}>
+            {isWarningsOpen && (
             <ParseWarningsDrawer
                 isOpen={isWarningsOpen}
                 onClose={() => setIsWarningsOpen(false)}
@@ -1352,8 +1386,10 @@ export default function ExplorationsWorkspace({
                 }}
                 onOpenQuality={() => handleTabChange("quality")}
             />
+            )}
 
             {/* Global Filter Builder Drawer */}
+            {isFilterDrawerOpen && (
             <GlobalFilterDrawer
                 isOpen={isFilterDrawerOpen}
                 onClose={() => setIsFilterDrawerOpen(false)}
@@ -1371,8 +1407,10 @@ export default function ExplorationsWorkspace({
                 }}
                 onClearAll={handleClearAllWithUndo}
             />
+            )}
 
             {/* Command Palette */}
+            {isPaletteOpen && (
             <CommandPalette
                 isOpen={isPaletteOpen}
                 onClose={() => setIsPaletteOpen(false)}
@@ -1389,16 +1427,22 @@ export default function ExplorationsWorkspace({
                 onToggleTheme={toggleTheme}
                 onRefresh={handleRefreshClick}
             />
+            )}
 
             {/* Keyboard Shortcuts Modal */}
+            {isShortcutsOpen && (
             <ShortcutSheetModal isOpen={isShortcutsOpen} onClose={() => setIsShortcutsOpen(false)} />
+            )}
 
             {/* How is this calculated? Lineage Drawer */}
+            {calcDrawerSpec && (
             <HowCalculatedDrawer
                 isOpen={Boolean(calcDrawerSpec)}
                 onClose={() => setCalcDrawerSpec(null)}
                 spec={calcDrawerSpec}
             />
+            )}
+            </Suspense>
 
             {/* Floating Toast with optional Undo */}
             {toast && (

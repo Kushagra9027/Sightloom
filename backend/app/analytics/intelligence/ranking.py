@@ -6,6 +6,13 @@ Never relies on p-values alone and keeps statistical ranking immune to LLM overr
 """
 
 from typing import Dict, List, Optional, Tuple
+from app.analytics.insights.scoring import (
+    is_core_analytical_dimension,
+    is_outcome_metric_column,
+    is_primary_value_or_volume_column,
+    is_structural_catalog_column,
+    is_structural_or_identifier_association,
+)
 from app.schemas.intelligence import (
     CaveatItem,
     DatasetUnderstandingResult,
@@ -147,28 +154,55 @@ def score_and_classify_finding(
     conf_w = _confidence_weight(finding.confidence)
     nov_w = _novelty_weight(finding.category)
     dq_imp = 0.90 if finding.category in ("data_quality", "caveat") else max(0.10, min(0.60, s.missing_cells_pct / 100.0))
-    # Prefer actionable trends, declining segments, and behavioral drivers over definitional price-by-category gaps
-    col_blob = " ".join(str(c).lower() for c in (finding.relevant_columns or []))
+    # Prefer money/volume/outcome measures over time/region/category; demote structural & identifier-like pairs
+    cols = list(finding.relevant_columns or [])
+    id_set = set(s.identifier_columns or [])
     text_blob = f"{finding.title or ''} {finding.what_happened or ''} {finding.explanation or ''}".lower()
-    is_definitional_price_gap = (
-        finding.category == "segment_difference"
-        and "unit_price" in col_blob
-        and not any(kw in text_blob for kw in ("declin", "drop", "peak", "trend", "change", "yoy", "shift", "growth"))
+    has_temporal_shift = any(
+        kw in text_blob
+        for kw in ("declin", "drop", "fall", "peak", "spike", "season", "trend", "change", "yoy", "shift", "growth")
     )
+    is_structural_assoc = is_structural_or_identifier_association(
+        cols,
+        category=finding.category,
+        text_blob=text_blob,
+        identifier_cols=id_set,
+    )
+    has_money_vol = any(is_primary_value_or_volume_column(c) for c in cols)
+    has_outcome = any(is_outcome_metric_column(c) for c in cols)
+    has_core_dim = any(is_core_analytical_dimension(c) for c in cols) or bool(
+        set(cols) & set(s.date_columns or [])
+    )
+    only_structural_attr = bool(cols) and all(is_structural_catalog_column(c) for c in cols) and not has_temporal_shift
+
     is_actionable_signal = (
-        finding.category in ("trend", "structural_change", "relationship")
-        or any(kw in text_blob for kw in ("declin", "drop", "fall", "peak", "spike", "season", "return", "rating", "discount", "delivery"))
+        not is_structural_assoc
+        and not only_structural_attr
+        and (
+            has_money_vol
+            or has_outcome
+            or finding.category in ("trend", "structural_change")
+            or has_temporal_shift
+        )
     )
-    if is_definitional_price_gap:
-        usefulness = 0.32
-        nov_w = min(nov_w, 0.35)
+    ranking_offset = 0.0
+    if is_structural_assoc or only_structural_attr:
+        usefulness = 0.18
+        nov_w = min(nov_w, 0.22)
+        mag = round(mag * 0.45, 3)
+        stat_ev = round(stat_ev * 0.55, 3)
+        ranking_offset = -22.0
     elif is_actionable_signal:
         usefulness = 0.96
         nov_w = max(nov_w, 0.88)
+        if has_money_vol and (has_core_dim or finding.category in ("trend", "structural_change", "segment_difference")):
+            ranking_offset = 8.0
+        elif has_money_vol or (has_outcome and has_core_dim):
+            ranking_offset = 5.0
     elif finding.category in ("segment_difference", "caveat"):
-        usefulness = 0.86
+        usefulness = 0.84
     else:
-        usefulness = 0.68
+        usefulness = 0.65
     interp_w = _interpretability_weight(finding)
 
     # Check whether active analytical caveats weaken this finding's reliability
@@ -208,7 +242,7 @@ def score_and_classify_finding(
         + _WEIGHTS["analytical_usefulness"] * usefulness
         + _WEIGHTS["interpretability"] * interp_w
     )
-    score = round(max(1.0, min(99.0, weighted_sum * 100.0)), 1)
+    score = round(max(1.0, min(99.0, weighted_sum * 100.0 + ranking_offset)), 1)
     q_tier = classify_quality_tier(
         score,
         n,

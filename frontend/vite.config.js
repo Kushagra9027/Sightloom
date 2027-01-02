@@ -11,6 +11,50 @@ export default defineConfig({
     react(),
     tailwindcss()
   ],
+  build: {
+    chunkSizeWarningLimit: 500,
+    rolldownOptions: {
+      output: {
+        manualChunks(id) {
+          if (!id.includes('node_modules')) return undefined;
+          if (
+            id.includes('recharts') ||
+            id.includes('victory-vendor') ||
+            id.includes('d3-')
+          ) {
+            return 'vendor-charts';
+          }
+          if (
+            id.includes('react-markdown') ||
+            id.includes('remark-') ||
+            id.includes('rehype-') ||
+            id.includes('micromark') ||
+            id.includes('mdast-') ||
+            id.includes('hast-') ||
+            id.includes('unist-') ||
+            id.includes('unified') ||
+            id.includes('vfile')
+          ) {
+            return 'vendor-markdown';
+          }
+          if (id.includes('lucide-react')) {
+            return 'vendor-icons';
+          }
+          if (
+            id.includes('/react/') ||
+            id.includes('\\react\\') ||
+            id.includes('/react-dom/') ||
+            id.includes('\\react-dom\\') ||
+            id.includes('react-router') ||
+            id.includes('axios')
+          ) {
+            return 'vendor-core';
+          }
+          return 'vendor-misc';
+        }
+      }
+    }
+  },
   resolve: {
     dedupe: ['react', 'react-dom'],
     alias: {

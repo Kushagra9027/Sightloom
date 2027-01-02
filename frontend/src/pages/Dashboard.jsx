@@ -1,6 +1,6 @@
-import React, { useEffect, useState, useCallback, useMemo } from "react";
+import React, { Suspense, useEffect, useState, useCallback, useMemo } from "react";
 import { useNavigate, useLocation } from "react-router-dom";
-import {
+import API, {
     getDatasets,
     getDatasetProfile,
     getDatasetAdvancedEda,
@@ -8,23 +8,36 @@ import {
     getDatasetAiInsights,
     getPredictionJobs,
     getUserActivitySummary,
+    loadSampleDataset,
     formatApiError
 } from "../services/api";
 import { useAuth } from "../context/AuthContext";
 import SectionErrorBoundary from "../components/common/SectionErrorBoundary";
+import lazyWithRetry from "../utils/lazyWithRetry";
 
 import Sidebar from "../components/dashboard/Sidebar";
 import DashboardHeader from "../components/dashboard/DashboardHeader";
-import WorkspaceOverview from "../components/dashboard/WorkspaceOverview";
-import MyDatasetsView from "../components/dashboard/MyDatasetsView";
-import RecentActivityView from "../components/dashboard/RecentActivityView";
-import WorkspaceSettingsView from "../components/dashboard/WorkspaceSettingsView";
-import DatasetUpload from "../components/DatasetUpload";
-import AskDatavynWorkspace from "../components/chat/AskDatavynWorkspace";
-import PredictiveWorkspace from "../components/dashboard/PredictiveWorkspace";
-import ExplorationsWorkspace from "../components/explorations/ExplorationsWorkspace";
 import Modal from "../components/common/Modal";
-import FirstTimeOnboarding from "../components/onboarding/FirstTimeOnboarding";
+
+// Lazy-loaded heavy workspace tabs to keep initial dashboard bundle fast and modular
+const WorkspaceOverview = lazyWithRetry(() => import("../components/dashboard/WorkspaceOverview"));
+const MyDatasetsView = lazyWithRetry(() => import("../components/dashboard/MyDatasetsView"));
+const RecentActivityView = lazyWithRetry(() => import("../components/dashboard/RecentActivityView"));
+const WorkspaceSettingsView = lazyWithRetry(() => import("../components/dashboard/WorkspaceSettingsView"));
+const DatasetUpload = lazyWithRetry(() => import("../components/DatasetUpload"));
+const AskDatavynWorkspace = lazyWithRetry(() => import("../components/chat/AskDatavynWorkspace"));
+const PredictiveWorkspace = lazyWithRetry(() => import("../components/dashboard/PredictiveWorkspace"));
+const ExplorationsWorkspace = lazyWithRetry(() => import("../components/explorations/ExplorationsWorkspace"));
+const FirstTimeOnboarding = lazyWithRetry(() => import("../components/onboarding/FirstTimeOnboarding"));
+
+function WorkspaceFallback({ label = "Loading workspace..." }) {
+    return (
+        <div className="min-h-[360px] rounded-3xl border border-neutral-200/70 dark:border-white/[0.06] bg-white/60 dark:bg-[#080A0E]/70 backdrop-blur-xl flex flex-col items-center justify-center gap-3 p-8 text-xs text-neutral-500 dark:text-[#9CA3AF]">
+            <div className="w-6 h-6 rounded-full border-2 border-neutral-300 dark:border-white/15 border-t-sky-500 animate-spin" />
+            <span className="font-mono tracking-wide">{label}</span>
+        </div>
+    );
+}
 
 // Preserves compatibility references: DatasetOverview, ExecutiveSummary, InsightsSection, RecommendationSection, AnalyticsCharts, AnomalyDiagnostics
 
@@ -95,6 +108,8 @@ export default function Dashboard() {
     // Loading & Error States
     const [loadingStats, setLoadingStats] = useState(false);
     const [loadingAi, setLoadingAi] = useState(false);
+    const [profileProgress, setProfileProgress] = useState(null);
+    const [loadingSample, setLoadingSample] = useState(false);
     const [error, setError] = useState("");
 
     // Active Dataset Object
@@ -230,20 +245,44 @@ export default function Dashboard() {
         const reqParams = refresh ? { refresh: true } : undefined;
         let coreOk = true;
         let coreErr = null;
+        setProfileProgress(null);
 
-        // Core Statistical Pipeline (Profile, Advanced EDA, Deterministic Insights)
+        // Core Statistical Pipeline (Profile with large-file background polling -> Advanced EDA -> Deterministic Insights)
         try {
-            const [profileRes, edaRes, insightsRes] = await Promise.all([
-                getDatasetProfile(datasetId, { signal: controller.signal, params: reqParams }),
+            let profileRes = await getDatasetProfile(datasetId, { signal: controller.signal, params: reqParams });
+            let pollCount = 0;
+            while (
+                !controller.signal.aborted &&
+                (profileRes.data?.status === "running" || profileRes.data?.status === "pending") &&
+                !profileRes.data?.overview &&
+                pollCount < 90
+            ) {
+                setProfileProgress({
+                    progress: Number(profileRes.data?.progress ?? 15),
+                    stage: profileRes.data?.stage || "Profiling dataset..."
+                });
+                await new Promise((resolve) => setTimeout(resolve, 850));
+                if (controller.signal.aborted) return { ok: false, aborted: true };
+                profileRes = await getDatasetProfile(datasetId, { signal: controller.signal });
+                pollCount += 1;
+            }
+            if (controller.signal.aborted) return { ok: false, aborted: true };
+            if (profileRes.data?.status === "failed") {
+                throw new Error(profileRes.data?.error || "Background dataset profiling failed.");
+            }
+            setProfile(profileRes.data);
+            setProfileProgress(null);
+
+            const [edaRes, insightsRes] = await Promise.all([
                 getDatasetAdvancedEda(datasetId, { signal: controller.signal, params: reqParams }),
                 getDatasetInsights(datasetId, { signal: controller.signal })
             ]);
             if (controller.signal.aborted) return { ok: false, aborted: true };
 
-            setProfile(profileRes.data);
             setAdvancedEda(edaRes.data);
             setInsightsData(insightsRes.data);
         } catch (err) {
+            setProfileProgress(null);
             if (err?.name === "AbortError" || err?.code === "ERR_CANCELED" || controller.signal.aborted) {
                 return { ok: false, aborted: true };
             }
@@ -354,11 +393,37 @@ export default function Dashboard() {
         }
     };
 
+    const handleLoadSampleDataset = useCallback(async () => {
+        if (!isAuthenticated) {
+            handleNavigateToAuth("/login");
+            return;
+        }
+        setLoadingSample(true);
+        setError("");
+        try {
+            const wsRes = await API.get("/workspaces/");
+            const wsList = Array.isArray(wsRes.data) ? wsRes.data : [];
+            if (wsList.length === 0) {
+                throw new Error("No workspace available for sample dataset.");
+            }
+            const sampleRes = await loadSampleDataset(wsList[0].id);
+            await handleUploadSuccess(sampleRes.data);
+        } catch (err) {
+            setError(formatApiError(err, "Unable to load the sample dataset right now."));
+        } finally {
+            setLoadingSample(false);
+        }
+    }, [isAuthenticated, handleNavigateToAuth, handleUploadSuccess]);
+
     const isAskTab = activeTab === "ask-sightloom" || activeTab === "ask-datavyn";
 
     // Full-screen obsidian onboarding experience strictly on first visit (nothing visible underneath)
     if (showOnboarding) {
-        return <FirstTimeOnboarding user={user} onComplete={handleCompleteOnboarding} />;
+        return (
+            <Suspense fallback={<WorkspaceFallback label="Preparing onboarding..." />}>
+                <FirstTimeOnboarding user={user} onComplete={handleCompleteOnboarding} />
+            </Suspense>
+        );
     }
 
     return (
@@ -435,19 +500,21 @@ export default function Dashboard() {
                     {isAskTab ? (
                         <div key="ask-sightloom" className="page-disperse-in flex-1 min-h-0 flex flex-col">
                         <SectionErrorBoundary label="Ask Sightloom" resetKey={`ask-${selectedId}`}>
-                            <AskDatavynWorkspace
-                                embedded
-                                user={user}
-                                datasets={datasets}
-                                selectedDatasetId={selectedId || (datasets.length > 0 ? String(datasets[0].id) : "")}
-                                onSelectDataset={handleSelectDataset}
-                                onBackToDashboard={() => setActiveTab("overview")}
-                                onNavigateExplorations={() => handleTabChange("explorations")}
-                                onOpenUpload={handleOpenUpload}
-                                initialProfile={profile}
-                                initialQuestion={pendingAskQuestion}
-                                onConsumeInitialQuestion={() => setPendingAskQuestion("")}
-                            />
+                            <Suspense fallback={<WorkspaceFallback label="Loading Ask Sightloom..." />}>
+                                <AskDatavynWorkspace
+                                    embedded
+                                    user={user}
+                                    datasets={datasets}
+                                    selectedDatasetId={selectedId || (datasets.length > 0 ? String(datasets[0].id) : "")}
+                                    onSelectDataset={handleSelectDataset}
+                                    onBackToDashboard={() => setActiveTab("overview")}
+                                    onNavigateExplorations={() => handleTabChange("explorations")}
+                                    onOpenUpload={handleOpenUpload}
+                                    initialProfile={profile}
+                                    initialQuestion={pendingAskQuestion}
+                                    onConsumeInitialQuestion={() => setPendingAskQuestion("")}
+                                />
+                            </Suspense>
                         </SectionErrorBoundary>
                         </div>
                     ) : (
@@ -488,6 +555,7 @@ export default function Dashboard() {
                             </div>
                         )}
 
+                        <Suspense fallback={<WorkspaceFallback />}>
                         {/* ------------------------------------------------------------- */}
                         {/* TAB 1: WORKSPACE OVERVIEW (Kaggle x Sightloom x Antigravity)  */}
                         {/* ------------------------------------------------------------- */}
@@ -499,6 +567,8 @@ export default function Dashboard() {
                                     predictionJobs={predictionJobs}
                                     activitySummary={activitySummary}
                                     onOpenUpload={handleOpenUpload}
+                                    onLoadSample={handleLoadSampleDataset}
+                                    loadingSample={loadingSample}
                                     onOpenDataset={handleOpenDataset}
                                     onExploreData={handleExploreDataAction}
                                     onNavigateAskSightloom={() => setActiveTab("ask-sightloom")}
@@ -538,6 +608,7 @@ export default function Dashboard() {
                                     advancedEda={advancedEda}
                                     insightsData={insightsData}
                                     loading={loadingStats}
+                                    profileProgress={profileProgress}
                                     onRefresh={(refresh = true) => selectedId && fetchDatasetDetails(selectedId, refresh)}
                                     onOpenUpload={handleOpenUpload}
                                     onAskFollowUp={(q) => {
@@ -588,6 +659,7 @@ export default function Dashboard() {
                                 />
                             </SectionErrorBoundary>
                         )}
+                        </Suspense>
                     </div>
                     )}
                 </main>
@@ -601,7 +673,9 @@ export default function Dashboard() {
                 description="Upload CSV, TSV, XLSX, XLS, JSON, or Parquet datasets up to 100 MB. Parsed non-destructively."
                 maxWidth="max-w-xl"
             >
-                <DatasetUpload onUploaded={handleUploadSuccess} />
+                <Suspense fallback={<WorkspaceFallback label="Loading uploader..." />}>
+                    <DatasetUpload onUploaded={handleUploadSuccess} />
+                </Suspense>
             </Modal>
         </div>
     );

@@ -361,6 +361,7 @@ function StreamingMarkdown({ content = "", animate = false, markdownComponents, 
 function AssistantResponseItem({
     msg,
     index,
+    isLatestAssistant = false,
     askedSet,
     sending,
     activeMsgId,
@@ -612,8 +613,8 @@ function AssistantResponseItem({
                         </div>
                     )}
 
-                    {msgSuggestions.length > 0 && (
-                        <div className="flex flex-wrap items-center gap-1.5">
+                    {isLatestAssistant && msgSuggestions.length > 0 && (
+                        <div className="flex flex-wrap items-center gap-1.5" data-testid="latest-suggestion-chips">
                             {msgSuggestions.map((sq, sqIdx) => (
                                 <button
                                     key={sqIdx}
@@ -792,6 +793,15 @@ export default function ChatMessagesPanel({
             .filter(Boolean)
             .slice(0, 6);
     }, [datasetColumns]);
+
+    const lastAssistantIndex = useMemo(() => {
+        for (let i = messages.length - 1; i >= 0; i -= 1) {
+            if (messages[i]?.role !== "user") {
+                return i;
+            }
+        }
+        return -1;
+    }, [messages]);
 
     useEffect(() => {
         messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -982,6 +992,7 @@ export default function ChatMessagesPanel({
                                 key={msg.id || index}
                                 msg={msg}
                                 index={index}
+                                isLatestAssistant={index === lastAssistantIndex}
                                 askedSet={askedSet}
                                 sending={sending}
                                 activeMsgId={activeMsgId}

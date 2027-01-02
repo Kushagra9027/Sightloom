@@ -137,7 +137,11 @@ def invalidate_dataset_cache(dataset_id: Optional[int] = None) -> None:
                 pass
         else:
             prefix = f":ds_{dataset_id}:"
-            keys_to_evict = [k for k in _ANALYTICS_CACHE if prefix in k]
+            job_suffix = f":ds_{dataset_id}"
+            keys_to_evict = [
+                k for k in _ANALYTICS_CACHE
+                if prefix in k or k.endswith(job_suffix)
+            ]
             for k in keys_to_evict:
                 _ANALYTICS_CACHE.pop(k, None)
             try:
@@ -176,6 +180,60 @@ def invalidate_dataset_cache(dataset_id: Optional[int] = None) -> None:
         clear_chat_dataset_cache(dataset_id)
     except Exception:
         pass
+
+
+def _profile_job_path(workspace_id: int, dataset_id: int) -> Path:
+    return _DISK_CACHE_DIR / f"ws_{workspace_id}_ds_{dataset_id}_profile_job.json"
+
+
+def set_profile_job_status(
+    workspace_id: int,
+    dataset_id: int,
+    status: str,
+    progress: int,
+    stage: str = "",
+    error: Optional[str] = None,
+) -> Dict[str, Any]:
+    """Tracks per-dataset background profiling progress safely on memory + disk."""
+    payload: Dict[str, Any] = {
+        "dataset_id": int(dataset_id),
+        "workspace_id": int(workspace_id),
+        "status": status,
+        "progress": max(0, min(100, int(progress))),
+        "stage": stage,
+        "error": error,
+        "updated_at": time.time(),
+    }
+    key = f"profile_job:ws_{workspace_id}:ds_{dataset_id}"
+    with _CACHE_LOCK:
+        _ANALYTICS_CACHE[key] = payload
+        try:
+            _DISK_CACHE_DIR.mkdir(parents=True, exist_ok=True)
+            dp = _profile_job_path(workspace_id, dataset_id)
+            tmp = dp.with_suffix(f".{threading.get_ident()}.tmp")
+            with open(tmp, "w", encoding="utf-8") as f:
+                json.dump(payload, f)
+            os.replace(tmp, dp)
+        except Exception:
+            pass
+    return payload
+
+
+def get_profile_job_status(workspace_id: int, dataset_id: int) -> Optional[Dict[str, Any]]:
+    """Reads per-dataset background profiling job status across threads/workers."""
+    key = f"profile_job:ws_{workspace_id}:ds_{dataset_id}"
+    with _CACHE_LOCK:
+        try:
+            dp = _profile_job_path(workspace_id, dataset_id)
+            if dp.is_file():
+                with open(dp, "r", encoding="utf-8") as f:
+                    payload = json.load(f)
+                _ANALYTICS_CACHE[key] = payload
+                return payload
+        except Exception:
+            pass
+        val = _ANALYTICS_CACHE.get(key)
+        return dict(val) if isinstance(val, dict) else None
 
 
 def get_cache_stats() -> Dict[str, Any]:

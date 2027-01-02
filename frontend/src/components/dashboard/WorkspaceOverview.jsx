@@ -109,6 +109,8 @@ export default function WorkspaceOverview({
     predictionJobs = [],
     activitySummary = null,
     onOpenUpload,
+    onLoadSample,
+    loadingSample = false,
     onOpenDataset,
     onExploreData,
     onNavigateAskSightloom,
@@ -406,8 +408,8 @@ export default function WorkspaceOverview({
                             Your workspace is ready. Bring your tabular data to life with deterministic statistical analysis, AI executive intelligence, and automated predictive modeling.
                         </p>
 
-                        {/* Primary Upload CTA Button */}
-                        <div className="mt-6 flex flex-wrap items-center gap-4">
+                        {/* Primary Upload & Sample Dataset CTA Buttons */}
+                        <div className="mt-6 flex flex-wrap items-center gap-3">
                             <button
                                 type="button"
                                 onClick={onOpenUpload}
@@ -416,6 +418,19 @@ export default function WorkspaceOverview({
                                 <Upload className="w-4 h-4" />
                                 <span>Upload Dataset</span>
                             </button>
+
+                            {onLoadSample && (
+                                <button
+                                    type="button"
+                                    onClick={onLoadSample}
+                                    disabled={loadingSample}
+                                    data-testid="try-sample-dataset-btn"
+                                    className="inline-flex items-center gap-2 rounded-xl border border-neutral-300/90 dark:border-white/[0.14] bg-white/80 dark:bg-white/[0.05] hover:bg-neutral-100 dark:hover:bg-white/[0.10] text-neutral-900 dark:text-[#F7F8FA] active:scale-[0.98] font-semibold px-4 py-3 text-xs sm:text-sm transition cursor-pointer disabled:opacity-55 disabled:cursor-wait"
+                                >
+                                    <Sparkles className="w-4 h-4 text-sky-500 dark:text-[#38BDF8]" />
+                                    <span>{loadingSample ? "Loading sample..." : "Try Sample Dataset"}</span>
+                                </button>
+                            )}
 
                             <div className="flex items-center gap-2 text-xs font-medium text-neutral-500 dark:text-[#A7ADB8]">
                                 <span>Supported formats:</span>
