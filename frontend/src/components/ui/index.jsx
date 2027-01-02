@@ -1,4 +1,5 @@
-import React, { useState, useRef, useEffect } from "react";
+import React, { useState, useRef, useEffect, useCallback } from "react";
+import { createPortal } from "react-dom";
 import { Loader2, X, Inbox } from "lucide-react";
 
 const CONTROL_HEIGHTS = {
@@ -242,7 +243,7 @@ export function CardFooter({ children, className = "" }) {
 
 export function Tabs({ tabs = [], activeId, onChange, className = "" }) {
     return (
-        <div className={`flex items-center gap-1 border-b border-[var(--border)] overflow-x-auto ${className}`}>
+        <div className={`flex items-center gap-1 border-b border-[var(--border)] overflow-x-auto no-scrollbar ${className}`}>
             {tabs.map((tab) => {
                 const active = tab.id === activeId;
                 return (
@@ -296,7 +297,25 @@ export function Tooltip({ content, children }) {
 
 export function Popover({ trigger, children, align = "right", toggleEvent = "" }) {
     const [open, setOpen] = useState(false);
+    const [coords, setCoords] = useState({ top: 0, left: 0, openUp: false });
     const ref = useRef(null);
+    const panelRef = useRef(null);
+
+    const updatePosition = useCallback(() => {
+        const el = ref.current;
+        if (!el || typeof window === "undefined") return;
+        const rect = el.getBoundingClientRect();
+        const estimatedWidth = panelRef.current?.offsetWidth || 224;
+        const preferredLeft = align === "left" ? rect.left : rect.right - estimatedWidth;
+        const left = Math.max(8, Math.min(preferredLeft, window.innerWidth - estimatedWidth - 8));
+        const spaceBelow = window.innerHeight - rect.bottom - 12;
+        const openUp = spaceBelow < 200 && rect.top > spaceBelow;
+        setCoords({
+            top: openUp ? rect.top - 6 : rect.bottom + 6,
+            left,
+            openUp
+        });
+    }, [align]);
 
     useEffect(() => {
         if (!toggleEvent) return;
@@ -307,28 +326,50 @@ export function Popover({ trigger, children, align = "right", toggleEvent = "" }
 
     useEffect(() => {
         if (!open) return;
+        updatePosition();
+        requestAnimationFrame(updatePosition);
         const onDoc = (e) => {
-            if (ref.current && !ref.current.contains(e.target)) setOpen(false);
+            const inTrigger = ref.current && ref.current.contains(e.target);
+            const inPanel = panelRef.current && panelRef.current.contains(e.target);
+            if (!inTrigger && !inPanel) setOpen(false);
         };
+        const onKey = (e) => {
+            if (e.key === "Escape") setOpen(false);
+        };
+        const onReposition = () => updatePosition();
         document.addEventListener("mousedown", onDoc);
-        return () => document.removeEventListener("mousedown", onDoc);
-    }, [open]);
+        window.addEventListener("keydown", onKey);
+        window.addEventListener("resize", onReposition);
+        window.addEventListener("scroll", onReposition, true);
+        return () => {
+            document.removeEventListener("mousedown", onDoc);
+            window.removeEventListener("keydown", onKey);
+            window.removeEventListener("resize", onReposition);
+            window.removeEventListener("scroll", onReposition, true);
+        };
+    }, [open, updatePosition]);
 
     return (
         <div ref={ref} className="relative inline-block">
             <span onClick={() => setOpen((v) => !v)}>{trigger}</span>
-            {open && (
-                <div
-                    style={{
-                        borderRadius: "var(--radius-lg)",
-                        boxShadow: "var(--shadow-2)",
-                        zIndex: "var(--z-dropdown)"
-                    }}
-                    className={`absolute top-full mt-1.5 ${align === "left" ? "left-0" : "right-0"} p-3 bg-[var(--surface-raised)] border border-[var(--border-strong)] text-xs text-[var(--text)]`}
-                >
-                    {typeof children === "function" ? children(() => setOpen(false)) : children}
-                </div>
-            )}
+            {open &&
+                typeof document !== "undefined" &&
+                createPortal(
+                    <div
+                        ref={panelRef}
+                        style={{
+                            position: "fixed",
+                            top: coords.openUp ? undefined : `${coords.top}px`,
+                            bottom: coords.openUp ? `${window.innerHeight - coords.top}px` : undefined,
+                            left: `${coords.left}px`,
+                            zIndex: 9990
+                        }}
+                        className="p-2.5 rounded-2xl border border-neutral-200/90 dark:border-white/[0.14] bg-white/95 dark:bg-[#07090D]/94 backdrop-blur-2xl backdrop-saturate-150 shadow-[0_24px_60px_-14px_rgba(0,0,0,0.82),inset_0_1px_0_rgba(255,255,255,0.12)] text-xs text-[var(--text)] animate-fadeIn"
+                    >
+                        {typeof children === "function" ? children(() => setOpen(false)) : children}
+                    </div>,
+                    document.body
+                )}
         </div>
     );
 }

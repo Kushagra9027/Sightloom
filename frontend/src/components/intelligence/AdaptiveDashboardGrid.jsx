@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useId, useMemo } from "react";
+import { createPortal } from "react-dom";
 import {
     ResponsiveContainer,
     AreaChart,
@@ -466,18 +467,18 @@ export default function AdaptiveDashboardGrid({
                 );
             })()}
 
-            {/* 3. Rich KPI Detail View Modal (Part 8) */}
-            {selectedKpi && (
+            {/* 3. Rich KPI Detail View Modal (Part 8, portaled to viewport center) */}
+            {selectedKpi && typeof document !== "undefined" && createPortal(
                 <div
-                    style={{ zIndex: "var(--z-modal)" }}
-                    className="fixed inset-0 bg-black/60 flex items-center justify-center p-4"
+                    style={{ zIndex: 9999 }}
+                    className="modal-backdrop-in fixed inset-0 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4"
                     onClick={() => setSelectedKpi(null)}
                 >
                     <div
                         role="dialog"
+                        aria-modal="true"
                         aria-label="KPI Analytical Detail"
-                        style={{ borderRadius: "var(--radius-xl)", boxShadow: "var(--shadow-2)" }}
-                        className="w-full max-w-xl border border-[var(--border-strong)] bg-[var(--surface)] p-5 space-y-3.5 text-left max-h-[85vh] overflow-y-auto"
+                        className="modal-glass-in w-full max-w-xl rounded-3xl border border-neutral-200/80 dark:border-white/[0.12] bg-white/95 dark:bg-[#050609]/94 backdrop-blur-2xl shadow-[0_28px_72px_rgba(0,0,0,0.75),inset_0_1px_0_rgba(255,255,255,0.12)] p-5 space-y-3.5 text-left max-h-[85vh] overflow-y-auto no-scrollbar"
                         onClick={(e) => e.stopPropagation()}
                     >
                         <div className="flex items-start justify-between gap-3 border-b border-[var(--border)] pb-3">
@@ -627,21 +628,22 @@ export default function AdaptiveDashboardGrid({
                             )}
                         </div>
                     </div>
-                </div>
+                </div>,
+                document.body
             )}
 
-            {/* 4. Rich Chart Drilldown Modal (Part 12) */}
-            {drilldownChart && (
+            {/* 4. Rich Chart Drilldown Modal (Part 12, portaled to viewport center) */}
+            {drilldownChart && typeof document !== "undefined" && createPortal(
                 <div
-                    style={{ zIndex: "var(--z-modal)" }}
-                    className="fixed inset-0 bg-black/60 flex items-center justify-center p-4"
+                    style={{ zIndex: 9999 }}
+                    className="modal-backdrop-in fixed inset-0 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4"
                     onClick={() => setDrilldownChart(null)}
                 >
                     <div
                         role="dialog"
+                        aria-modal="true"
                         aria-label="Chart Analytical Drilldown"
-                        style={{ borderRadius: "var(--radius-xl)", boxShadow: "var(--shadow-2)" }}
-                        className="w-full max-w-2xl border border-[var(--border-strong)] bg-[var(--surface)] p-5 space-y-3.5 text-left max-h-[88vh] overflow-y-auto"
+                        className="modal-glass-in w-full max-w-2xl rounded-3xl border border-neutral-200/80 dark:border-white/[0.12] bg-white/95 dark:bg-[#050609]/94 backdrop-blur-2xl shadow-[0_28px_72px_rgba(0,0,0,0.75),inset_0_1px_0_rgba(255,255,255,0.12)] p-5 space-y-3.5 text-left max-h-[88vh] overflow-y-auto no-scrollbar"
                         onClick={(e) => e.stopPropagation()}
                     >
                         <div className="flex items-start justify-between gap-3 border-b border-[var(--border)] pb-3">
@@ -761,7 +763,8 @@ export default function AdaptiveDashboardGrid({
                             )}
                         </div>
                     </div>
-                </div>
+                </div>,
+                document.body
             )}
         </div>
     );

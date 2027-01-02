@@ -1,4 +1,5 @@
 import React, { useState, useMemo } from "react";
+import { createPortal } from "react-dom";
 import { X, Copy, Check, Code2, Sparkles, Filter, Layers } from "lucide-react";
 
 function quoteIdent(name) {
@@ -83,7 +84,7 @@ export default function HowCalculatedDrawer({ isOpen, onClose, spec, onOpenInAsk
     const sqlText = useMemo(() => buildSqlSnippet(spec), [spec]);
     const pandasText = useMemo(() => buildPandasSnippet(spec), [spec]);
 
-    if (!isOpen || !spec) return null;
+    if (!isOpen || !spec || typeof document === "undefined") return null;
 
     const handleCopy = (label, text) => {
         navigator.clipboard?.writeText(text);
@@ -94,20 +95,18 @@ export default function HowCalculatedDrawer({ isOpen, onClose, spec, onOpenInAsk
     const filterEntries = spec.filters ? Object.entries(spec.filters) : [];
     const activeSteps = (spec.cleaningSteps || []).filter((s) => s.enabled !== false);
 
-    return (
+    return createPortal(
         <div
-            className="fixed inset-0 z-50 flex justify-end"
-            style={{ backgroundColor: "rgba(0, 0, 0, 0.45)" }}
+            className="modal-backdrop-in fixed inset-0 flex justify-end bg-black/60 backdrop-blur-sm"
+            style={{ zIndex: 9999 }}
             onClick={onClose}
             role="dialog"
             aria-modal="true"
             aria-label="How this calculation works"
         >
             <div
-                className="w-full max-w-lg h-full overflow-y-auto p-6 flex flex-col gap-5 border-l"
+                className="w-full max-w-lg h-full overflow-y-auto no-scrollbar p-6 flex flex-col gap-5 border-l border-neutral-200/80 dark:border-white/[0.12] bg-white/95 dark:bg-[#050609]/95 backdrop-blur-2xl"
                 style={{
-                    backgroundColor: "var(--surface)",
-                    borderColor: "var(--border)",
                     color: "var(--text)"
                 }}
                 onClick={(e) => e.stopPropagation()}
@@ -260,6 +259,7 @@ export default function HowCalculatedDrawer({ isOpen, onClose, spec, onOpenInAsk
                     </button>
                 )}
             </div>
-        </div>
+        </div>,
+        document.body
     );
 }

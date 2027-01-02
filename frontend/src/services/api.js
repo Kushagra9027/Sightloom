@@ -106,8 +106,20 @@ const broadcastAuth = (payload) => {
 const runSingleFlightRefresh = () => {
     if (!refreshPromise) {
         const refreshUrl = API_BASE_URL ? `${API_BASE_URL}/auth/refresh` : "/auth/refresh";
-        refreshPromise = axios
-            .post(refreshUrl, {}, { withCredentials: true })
+        const attemptRefresh = async () => {
+            try {
+                return await axios.post(refreshUrl, {}, { withCredentials: true });
+            } catch (err) {
+                const status = err?.response?.status;
+                if (!err?.response || [502, 503, 504].includes(status)) {
+                    await new Promise((r) => setTimeout(r, 550));
+                    return await axios.post(refreshUrl, {}, { withCredentials: true });
+                }
+                throw err;
+            }
+        };
+
+        refreshPromise = attemptRefresh()
             .then((refreshRes) => {
                 const newToken = refreshRes.data?.access_token;
                 if (!newToken) throw new Error("No access token returned by refresh");
@@ -119,8 +131,12 @@ const runSingleFlightRefresh = () => {
                 return newToken;
             })
             .catch((err) => {
-                clearStoredTokens();
-                broadcastAuth({ type: "LOGOUT" });
+                const status = err?.response?.status;
+                // Only clear tokens on explicit auth rejection (401/403), preserving session during backend restarts
+                if (status === 401 || status === 403) {
+                    clearStoredTokens();
+                    broadcastAuth({ type: "LOGOUT" });
+                }
                 throw err;
             })
             .finally(() => {

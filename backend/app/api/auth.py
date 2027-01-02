@@ -127,6 +127,20 @@ def record_user_login(user_id: int, db: Session):
 
 
 
+def _resolve_user_auth_provider(user: User) -> str:
+    """Resolves the primary authentication method ('google', 'github', 'password', or '') for a user."""
+    prefs = user._parsed_preferences()
+    explicit = str(prefs.get("auth_provider") or "").lower().strip()
+    if explicit in ("google", "github", "password"):
+        return explicit
+    oauth_avatar = str(prefs.get("oauthAvatarUrl") or "").lower()
+    if "googleusercontent.com" in oauth_avatar:
+        return "google"
+    if "githubusercontent.com" in oauth_avatar:
+        return "github"
+    return ""
+
+
 @router.post(
     "/register",
     response_model=UserResponse,
@@ -151,6 +165,13 @@ def register_user(
     )
 
     if existing_user:
+        existing_provider = _resolve_user_auth_provider(existing_user)
+        if existing_provider in ("google", "github"):
+            provider_label = "Google" if existing_provider == "google" else "GitHub"
+            raise HTTPException(
+                status_code=status.HTTP_400_BAD_REQUEST,
+                detail=f"Email already registered via {provider_label}. Please sign in with {provider_label} instead."
+            )
         raise HTTPException(
             status_code=status.HTTP_400_BAD_REQUEST,
             detail="Email already registered"
@@ -160,7 +181,7 @@ def register_user(
         name=user_data.name.strip(),
         email=email,
         hashed_password=hash_password(user_data.password),
-        preferences_json=json.dumps({"email_verified": False, "token_version": 0})
+        preferences_json=json.dumps({"email_verified": False, "auth_provider": "password", "token_version": 0})
     )
 
     db.add(new_user)
@@ -190,7 +211,7 @@ def register_user(
             secure=(settings.ENVIRONMENT.lower() == "production"),
             samesite="lax",
             max_age=7 * 24 * 3600,
-            path="/auth"
+            path="/"
         )
 
     return new_user
@@ -233,6 +254,14 @@ def login_user(
             detail="Account is inactive"
         )
 
+    prefs = user._parsed_preferences()
+    if not prefs.get("auth_provider"):
+        prefs["auth_provider"] = "password"
+        user.preferences_json = json.dumps(prefs)
+        db.add(user)
+        db.commit()
+        db.refresh(user)
+
     token_ver = _get_token_version(user)
     access_token = create_access_token(user.id, token_version=token_ver)
     refresh_token = create_refresh_token(user.id, remember_me=login_data.remember_me, token_version=token_ver)
@@ -249,7 +278,7 @@ def login_user(
             secure=(settings.ENVIRONMENT.lower() == "production"),
             samesite="lax",
             max_age=max_age,
-            path="/auth"
+            path="/"
         )
 
     return {
@@ -346,7 +375,7 @@ def refresh_access_token(
             secure=(settings.ENVIRONMENT.lower() == "production"),
             samesite="lax",
             max_age=7 * 24 * 3600,
-            path="/auth"
+            path="/"
         )
 
     return {
@@ -381,6 +410,8 @@ def logout_user(
         except Exception:
             db.rollback()
 
+    response.delete_cookie(key="sightloom_refresh_token", path="/")
+    response.delete_cookie(key="datavyn_refresh_token", path="/")
     response.delete_cookie(key="sightloom_refresh_token", path="/auth")
     response.delete_cookie(key="datavyn_refresh_token", path="/auth")
     return {"message": "Session terminated successfully."}
@@ -550,7 +581,7 @@ def get_oauth_authorization_url(provider: str, response: Response):
         secure=(settings.ENVIRONMENT.lower() == "production"),
         samesite="lax",
         max_age=600,
-        path="/auth"
+        path="/"
     )
 
     if provider_clean == "google":
@@ -566,13 +597,14 @@ def get_oauth_authorization_url(provider: str, response: Response):
         auth_url = f"https://accounts.google.com/o/oauth2/v2/auth?{urlencode(params)}"
     else:
         # For GitHub OAuth: omitting redirect_uri in the authorization URL allows GitHub
-        # to automatically use the exact callback URL configured in GitHub Developer settings.
-        # This completely resolves the "The redirect_uri is not associated with this application"
-        # warning caused by subtle localhost vs 127.0.0.1 or trailing slash differences.
+        # to automatically use the exact callback URL configured in GitHub Developer settings,
+        # while prompt=select_account ensures GitHub always displays the account chooser
+        # instead of silently signing straight into a cached GitHub session.
         params = {
             "client_id": settings.GITHUB_CLIENT_ID,
             "scope": "read:user user:email",
-            "state": state
+            "state": state,
+            "prompt": "select_account"
         }
         auth_url = f"https://github.com/login/oauth/authorize?{urlencode(params)}"
 
@@ -634,16 +666,24 @@ async def oauth_callback(
             settings.SECRET_KEY,
             algorithms=[settings.ALGORITHM]
         )
+        token_provider = str(state_payload.get("provider") or "").lower().strip()
         if (
             state_payload.get("type") != "oauth_state"
-            or state_payload.get("provider") != provider_clean
+            or token_provider not in ("google", "github")
         ):
             raise HTTPException(
                 status_code=status.HTTP_400_BAD_REQUEST,
                 detail="Invalid OAuth state parameter or provider mismatch."
             )
+        if token_provider != provider_clean:
+            logger.warning(
+                f"OAuth callback route provider [{provider_clean}] differed from signed state provider [{token_provider}]; "
+                f"routing to signed provider [{token_provider}]."
+            )
+            provider_clean = token_provider
         expected_nonce = state_payload.get("nonce") or ""
         cookie_nonce = request.cookies.get("sightloom_oauth_state") or ""
+        response.delete_cookie(key="sightloom_oauth_state", path="/")
         response.delete_cookie(key="sightloom_oauth_state", path="/auth")
         if not expected_nonce or not cookie_nonce or not secrets.compare_digest(expected_nonce, cookie_nonce):
             raise HTTPException(
@@ -721,7 +761,7 @@ async def oauth_callback(
                 )
 
         except httpx.RequestError as exc:
-            logger.error(f"Network error connecting to Google OAuth servers: {exc}")
+            logger.error(f"Network error connecting to Google OAuth servers: {type(exc).__name__}: {exc!r}")
             raise HTTPException(
                 status_code=status.HTTP_502_BAD_GATEWAY,
                 detail="Unable to connect to Google OAuth service. Please check your network connection and try again."
@@ -813,7 +853,7 @@ async def oauth_callback(
                 )
 
         except httpx.RequestError as exc:
-            logger.error(f"Network error connecting to GitHub OAuth servers: {exc}")
+            logger.error(f"Network error connecting to GitHub OAuth servers: {type(exc).__name__}: {exc!r}")
             raise HTTPException(
                 status_code=status.HTTP_502_BAD_GATEWAY,
                 detail="Unable to connect to GitHub OAuth service. Please check your network connection and try again."
@@ -838,6 +878,25 @@ async def oauth_callback(
                 status_code=status.HTTP_409_CONFLICT,
                 detail="An unverified password account already exists for this email. Verify your email or sign in with your password."
             )
+        # Keep Google, GitHub, and Email/Password accounts strictly distinct when sharing an email address
+        existing_provider = _resolve_user_auth_provider(user)
+        if existing_provider and existing_provider != provider_clean:
+            if existing_provider == "password":
+                raise HTTPException(
+                    status_code=status.HTTP_409_CONFLICT,
+                    detail=f"An account already exists with {clean_email} using email and password. Please sign in with your password instead."
+                )
+            existing_label = "Google" if existing_provider == "google" else "GitHub"
+            raise HTTPException(
+                status_code=status.HTTP_409_CONFLICT,
+                detail=f"An account already exists with {clean_email} via {existing_label}. Please sign in with {existing_label} instead."
+            )
+        if not prefs.get("auth_provider"):
+            prefs["auth_provider"] = provider_clean
+            user.preferences_json = json.dumps(prefs)
+            db.add(user)
+            db.commit()
+            db.refresh(user)
         logger.info(f"OAuth sign-in successful for existing user [{clean_email}] via [{provider_clean}].")
     else:
         # Safely create new user with secure unguessable random password
@@ -846,7 +905,11 @@ async def oauth_callback(
             email=clean_email,
             hashed_password=hash_password(secrets.token_urlsafe(32)),
             is_active=True,
-            preferences_json=json.dumps({"email_verified": True, "token_version": 0})
+            preferences_json=json.dumps({
+                "email_verified": True,
+                "auth_provider": provider_clean,
+                "token_version": 0
+            })
         )
         db.add(user)
         db.commit()
@@ -890,7 +953,7 @@ async def oauth_callback(
             secure=(settings.ENVIRONMENT.lower() == "production"),
             samesite="lax",
             max_age=max_age,
-            path="/auth"
+            path="/"
         )
 
     return {
@@ -1116,22 +1179,52 @@ def update_user_preferences(
     current_user: User = Depends(get_current_user),
     db: Session = Depends(get_db),
 ):
-    """Merges and persists UI / palette / chart surface preferences for the authenticated user."""
+    """Merges and persists UI, visualization, and first-time onboarding preferences for the authenticated user."""
     import json
     if not isinstance(payload, dict):
         raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Preferences payload must be an object.")
-    allowed_keys = {"paletteId", "customPalettes", "chartSurface", "reduceEffects", "themeMode", "cardPalettes"}
-    sanitized = {k: v for k, v in payload.items() if k in allowed_keys}
-    try:
-        existing = json.loads(current_user.preferences_json or "{}")
-        if not isinstance(existing, dict):
-            existing = {}
-    except Exception:
-        existing = {}
+    allowed_keys = {
+        "paletteId",
+        "customPalettes",
+        "chartSurface",
+        "reduceEffects",
+        "themeMode",
+        "cardPalettes",
+        "onboarding_completed",
+        "username",
+        "date_of_birth",
+        "role",
+        "topics",
+    }
+    sanitized: dict = {}
+    for k, v in payload.items():
+        if k not in allowed_keys:
+            continue
+        if k == "onboarding_completed":
+            sanitized[k] = bool(v)
+        elif k == "username":
+            clean_u = re.sub(r"[^a-zA-Z0-9._-]", "", str(v or "").strip().lstrip("@"))[:40]
+            sanitized[k] = clean_u
+        elif k == "date_of_birth":
+            dob = str(v or "").strip()[:20]
+            if dob and not re.match(r"^\d{4}-\d{2}-\d{2}$", dob):
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Date of birth must use YYYY-MM-DD format.")
+            sanitized[k] = dob
+        elif k == "role":
+            sanitized[k] = str(v or "").strip()[:48]
+        elif k == "topics":
+            if not isinstance(v, list):
+                raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Topics must be a list of strings.")
+            sanitized[k] = [str(item).strip()[:40] for item in v if str(item).strip()][:12]
+        else:
+            sanitized[k] = v
+
+    existing = current_user._parsed_preferences()
     merged = {**existing, **sanitized}
     current_user.preferences_json = json.dumps(merged)
     db.add(current_user)
     db.commit()
+    db.refresh(current_user)
     return merged
 
 

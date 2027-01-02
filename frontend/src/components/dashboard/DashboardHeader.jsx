@@ -128,7 +128,7 @@ export default function DashboardHeader({
 
     return (
         <>
-            <header className="shrink-0 sticky top-0 z-20 flex items-center justify-between gap-3 border-b border-neutral-200/80 dark:border-white/[0.08] bg-white/95 dark:bg-[#08090B]/95 px-4 sm:px-6 py-2.5 backdrop-blur-md transition-colors">
+            <header className="shrink-0 sticky top-0 z-20 flex items-center justify-between gap-3 border-b border-neutral-200/70 dark:border-white/[0.07] bg-white/72 dark:bg-[#07080C]/76 px-4 sm:px-6 py-2.5 backdrop-blur-2xl backdrop-saturate-150 shadow-[inset_0_-1px_0_rgba(255,255,255,0.03)] transition-colors">
                 {/* Left: Mobile hamburger & Section Breadcrumb */}
                 <div className="flex items-center gap-3 min-w-0">
                     {onOpenMobileMenu && (
@@ -194,7 +194,7 @@ export default function DashboardHeader({
                         </button>
 
                         {notifOpen && (
-                            <div className="absolute right-0 top-full mt-2 w-80 rounded-2xl border border-neutral-200/90 dark:border-white/[0.1] bg-white dark:bg-[#11141B] p-2.5 shadow-2xl z-50 animate-auth-card">
+                            <div className="absolute right-0 top-full mt-2 w-80 rounded-2xl border border-white/70 dark:border-white/[0.11] bg-white/88 dark:bg-[#090B10]/88 backdrop-blur-2xl backdrop-saturate-150 p-2.5 shadow-2xl z-50 animate-auth-card">
                                 <div className="flex items-center justify-between px-2.5 py-1.5 border-b border-neutral-100 dark:border-white/[0.08]">
                                     <span className="text-xs font-bold text-neutral-900 dark:text-white">
                                         Notifications
@@ -270,7 +270,7 @@ export default function DashboardHeader({
                             </button>
 
                             {profileMenuOpen && (
-                                <div className="absolute right-0 top-full mt-2 w-64 rounded-2xl border border-neutral-200/90 dark:border-white/[0.1] bg-white dark:bg-[#11141B] p-2 shadow-2xl z-50 animate-auth-card">
+                                <div className="absolute right-0 top-full mt-2 w-64 rounded-2xl border border-white/70 dark:border-white/[0.11] bg-white/88 dark:bg-[#090B10]/88 backdrop-blur-2xl backdrop-saturate-150 p-2 shadow-2xl z-50 animate-auth-card">
                                     {/* User Info Header */}
                                     <div className="px-2.5 py-2.5 border-b border-neutral-100 dark:border-white/[0.08] flex items-center gap-3">
                                         <UserAvatar user={user} sizeClass="h-10 w-10 text-sm" />

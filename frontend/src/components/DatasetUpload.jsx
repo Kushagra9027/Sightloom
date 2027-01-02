@@ -1,38 +1,69 @@
 import React, { useEffect, useState, useRef } from "react";
-import GlassSelect from "./common/GlassSelect";
 import { UploadCloud, FileText, CheckCircle2, AlertCircle, Loader2, X } from "lucide-react";
 import API, { formatApiError } from "../services/api";
 
+const FORMAT_SPEC = "CSV · TSV · XLSX · JSON · PARQUET";
+const CAPACITY_SPEC = "MAX 100 MB";
+const BINARY_GLYPHS = "01·";
+
+function useSubtleBinaryDecode(target, triggerKey) {
+    const [text, setText] = useState(target);
+    useEffect(() => {
+        if (typeof window !== "undefined" && window.matchMedia?.("(prefers-reduced-motion: reduce)")?.matches) {
+            setText(target);
+            return;
+        }
+        let frame = 0;
+        const total = target.length;
+        const id = setInterval(() => {
+            frame += 1.3;
+            const resolved = Math.floor(frame);
+            if (resolved >= total) {
+                setText(target);
+                clearInterval(id);
+                return;
+            }
+            let out = "";
+            for (let i = 0; i < total; i += 1) {
+                const ch = target[i];
+                if (ch === " " || ch === "·") out += ch;
+                else if (i < resolved) out += ch;
+                else out += BINARY_GLYPHS[(i + Math.floor(frame)) % BINARY_GLYPHS.length];
+            }
+            setText(out);
+        }, 28);
+        return () => clearInterval(id);
+    }, [target, triggerKey]);
+    return text;
+}
+
 export default function DatasetUpload({ onUploaded }) {
-    const [workspaces, setWorkspaces] = useState([]);
     const [workspaceId, setWorkspaceId] = useState("");
-    const [loadingWorkspaces, setLoadingWorkspaces] = useState(false);
     const [file, setFile] = useState(null);
     const [uploading, setUploading] = useState(false);
     const [uploadProgress, setUploadProgress] = useState(0);
     const [message, setMessage] = useState("");
     const [error, setError] = useState("");
     const [isDragging, setIsDragging] = useState(false);
+    const [decodeTick, setDecodeTick] = useState(0);
     const fileInputRef = useRef(null);
+
+    const decodedFormats = useSubtleBinaryDecode(FORMAT_SPEC, decodeTick);
+    const decodedCapacity = useSubtleBinaryDecode(CAPACITY_SPEC, decodeTick);
 
     useEffect(() => {
         let mounted = true;
-        setLoadingWorkspaces(true);
         API.get("/workspaces/")
             .then((res) => {
                 if (!mounted) return;
                 const list = res.data || [];
-                setWorkspaces(list);
                 if (list.length > 0) {
                     setWorkspaceId(String(list[0].id));
                 }
             })
             .catch(() => {
                 if (!mounted) return;
-                setError("Unable to load destination workspaces. Please ensure you are signed in.");
-            })
-            .finally(() => {
-                if (mounted) setLoadingWorkspaces(false);
+                setError("Unable to resolve workspace session. Please ensure you are signed in.");
             });
 
         return () => {
@@ -59,8 +90,8 @@ export default function DatasetUpload({ onUploaded }) {
             return;
         }
 
-        if (selectedFile.size > 25 * 1024 * 1024) {
-            setError("File size exceeds 25 MB limit.");
+        if (selectedFile.size > 100 * 1024 * 1024) {
+            setError("File size exceeds 100 MB limit.");
             return;
         }
 
@@ -167,53 +198,35 @@ export default function DatasetUpload({ onUploaded }) {
 
     return (
         <form onSubmit={handleUpload} className="space-y-4">
-            {/* Workspace Selection */}
+            {/* Drag & Drop File Zone (Open Obsidian Glass, No Boxy Badges or Neon Ring Glow) */}
             <div>
-                <label
-                    htmlFor="workspace-select"
-                    className="block text-xs font-semibold text-neutral-800 dark:text-neutral-300 mb-1.5"
-                >
-                    Destination Workspace
-                </label>
-                <GlassSelect
-                    id="workspace-select"
-                    value={workspaceId}
-                    onChange={(e) => setWorkspaceId(e.target.value)}
-                    disabled={uploading || loadingWorkspaces || workspaces.length === 0}
-                    className="w-full rounded-xl border border-neutral-300 hover:border-neutral-400 dark:border-neutral-800 dark:hover:border-neutral-700 bg-white dark:bg-[#0B0C0E] px-3.5 py-2.5 text-xs text-neutral-900 dark:text-white outline-none focus:border-neutral-950 dark:focus:border-neutral-400 transition cursor-pointer disabled:opacity-50"
-                >
-                    {loadingWorkspaces ? (
-                        <option value="">Loading workspaces...</option>
-                    ) : workspaces.length === 0 ? (
-                        <option value="">No workspaces available</option>
-                    ) : (
-                        workspaces.map((workspace) => (
-                            <option key={workspace.id} value={workspace.id}>
-                                {workspace.name}
-                            </option>
-                        ))
-                    )}
-                </GlassSelect>
-            </div>
-
-            {/* Drag & Drop File Zone as Accessible Label */}
-            <div>
-                <span className="block text-xs font-semibold text-neutral-800 dark:text-neutral-300 mb-1.5">
-                    Dataset File
-                </span>
-
                 {!file ? (
                     <label
                         htmlFor="dataset-file-input"
                         onDragOver={handleDragOver}
                         onDragLeave={handleDragLeave}
                         onDrop={handleDrop}
-                        className={`group relative flex flex-col items-center justify-center rounded-2xl border-2 border-dashed p-6 text-center cursor-pointer transition-all select-none ${
+                        onMouseEnter={() => setDecodeTick((t) => t + 1)}
+                        className={`group relative overflow-hidden flex flex-col items-center justify-center rounded-3xl border px-6 py-9 text-center cursor-pointer transition-all duration-300 select-none ${
                             isDragging
-                                ? "border-violet-500 bg-violet-50/50 dark:bg-violet-950/20"
-                                : "border-neutral-300 hover:border-neutral-400 dark:border-neutral-800 dark:hover:border-neutral-700 bg-neutral-50/80 dark:bg-neutral-900/40 hover:bg-neutral-100/80 dark:hover:bg-neutral-900/70"
+                                ? "border-sky-400/55 bg-sky-500/[0.06] dark:bg-sky-500/[0.07]"
+                                : "border-neutral-300/60 hover:border-neutral-400/80 dark:border-white/[0.06] dark:hover:border-white/[0.13] bg-white/55 dark:bg-white/[0.018] dark:bg-gradient-to-b dark:from-white/[0.03] dark:to-transparent hover:bg-white/75 dark:hover:bg-white/[0.03] backdrop-blur-xl"
                         }`}
                     >
+                        {/* Dynamic Subtle Flowing Obsidian Mix + Refresh Sheen */}
+                        <div
+                            aria-hidden="true"
+                            className={`pointer-events-none absolute inset-0 transition-opacity duration-500 ${
+                                isDragging ? "opacity-100" : "opacity-65 group-hover:opacity-100"
+                            }`}
+                        >
+                            <div className="obsidian-mesh-a absolute -top-16 left-[18%] h-40 w-52 rounded-full bg-sky-500/[0.06] dark:bg-sky-500/[0.08] blur-[65px]" />
+                            <div className="obsidian-mesh-b absolute -bottom-16 right-[16%] h-40 w-52 rounded-full bg-indigo-500/[0.05] dark:bg-violet-500/[0.07] blur-[70px]" />
+                        </div>
+                        <span
+                            aria-hidden="true"
+                            className="pointer-events-none absolute inset-y-0 -left-1/2 w-1/3 -skew-x-12 bg-gradient-to-r from-transparent via-white/[0.07] to-transparent -translate-x-full group-hover:translate-x-[420%] transition-transform duration-1000 ease-out"
+                        />
                         <input
                             ref={fileInputRef}
                             id="dataset-file-input"
@@ -223,31 +236,38 @@ export default function DatasetUpload({ onUploaded }) {
                             className="sr-only"
                         />
 
-                        <div className="flex h-11 w-11 items-center justify-center rounded-xl bg-white dark:bg-[#121319] border border-neutral-200 dark:border-neutral-800 shadow-sm text-neutral-600 dark:text-neutral-400 group-hover:scale-105 transition-transform mb-3">
-                            <UploadCloud className="w-5 h-5 text-neutral-700 dark:text-neutral-300" />
+                        {/* Clean Floating Cloud Icon (Zero Neon/Rainbow Glow) */}
+                        <div className="relative z-10 mb-3.5 flex h-11 w-11 items-center justify-center rounded-2xl border border-neutral-200/75 dark:border-white/[0.08] bg-white/80 dark:bg-white/[0.03] text-neutral-700 dark:text-[#E2E8F0] group-hover:scale-105 group-hover:text-sky-600 dark:group-hover:text-sky-400 transition-all duration-300">
+                            <UploadCloud className="obsidian-upload-arrow w-5 h-5" />
                         </div>
 
-                        <p className="text-xs font-semibold text-neutral-900 dark:text-white">
-                            Click to browse <span className="font-normal text-neutral-500 dark:text-neutral-400">or drag and drop file</span>
+                        <p className="relative z-10 text-xs sm:text-[13.5px] font-semibold text-neutral-900 dark:text-[#F7F8FA]">
+                            Click to browse <span className="font-normal text-neutral-500 dark:text-[#9CA3AF]">or drag &amp; drop your dataset</span>
                         </p>
 
-                        <p className="mt-1 text-[11px] text-neutral-500 dark:text-neutral-400 font-medium">
-                            Supported: CSV, XLSX, XLS · Max size 25 MB
-                        </p>
+                        {/* Subtle Binary-Style Monospace Readout (No Boxy Pills) */}
+                        <div className="relative z-10 mt-3.5 flex flex-wrap items-center justify-center gap-x-2.5 gap-y-1 font-mono text-[10.5px] tracking-[0.06em]">
+                            <span className="text-neutral-400 dark:text-[#64748B] select-none">01·</span>
+                            <span className="text-neutral-600 dark:text-[#9CA3AF]">{decodedFormats}</span>
+                            <span className="text-neutral-300 dark:text-white/15">|</span>
+                            <span className="font-semibold text-sky-600 dark:text-sky-400/90">{decodedCapacity}</span>
+                        </div>
                     </label>
                 ) : (
-                    /* Selected File Preview Box */
-                    <div className="flex items-center justify-between p-3.5 rounded-xl border border-neutral-200 dark:border-neutral-800 bg-neutral-50 dark:bg-neutral-900/60">
+                    /* Selected File Obsidian Glass Preview Card */
+                    <div className="flex items-center justify-between gap-3 p-4 rounded-2xl border border-neutral-200 dark:border-white/[0.10] bg-neutral-50/90 dark:bg-[#080B10]/90 backdrop-blur-xl shadow-inner">
                         <div className="flex items-center gap-3 min-w-0">
-                            <div className="flex h-9 w-9 shrink-0 items-center justify-center rounded-lg bg-white dark:bg-neutral-800 border border-neutral-200 dark:border-neutral-700 text-neutral-700 dark:text-neutral-300">
-                                <FileText className="w-4 h-4" />
+                            <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-sky-500/10 border border-sky-500/25 text-sky-600 dark:text-sky-400">
+                                <FileText className="w-4.5 h-4.5" />
                             </div>
-                            <div className="truncate">
+                            <div className="min-w-0">
                                 <div className="text-xs font-semibold text-neutral-900 dark:text-white truncate">
                                     {file.name}
                                 </div>
-                                <div className="text-[11px] text-neutral-500 dark:text-neutral-400 font-mono">
-                                    {formatFileSize(file.size)}
+                                <div className="mt-0.5 flex items-center gap-2 text-[11px] text-neutral-500 dark:text-[#9CA3AF] font-mono">
+                                    <span>{formatFileSize(file.size)}</span>
+                                    <span>·</span>
+                                    <span className="text-emerald-600 dark:text-emerald-400 font-medium">Ready to profile</span>
                                 </div>
                             </div>
                         </div>
@@ -256,7 +276,7 @@ export default function DatasetUpload({ onUploaded }) {
                             <button
                                 type="button"
                                 onClick={handleRemoveFile}
-                                className="p-1.5 rounded-lg text-neutral-400 hover:text-neutral-700 dark:hover:text-white transition-colors cursor-pointer"
+                                className="p-1.5 rounded-lg text-neutral-400 hover:text-neutral-700 dark:hover:text-white hover:bg-neutral-200/60 dark:hover:bg-white/[0.08] transition-colors cursor-pointer shrink-0"
                                 aria-label="Remove selected file"
                             >
                                 <X className="w-4 h-4" />
@@ -308,16 +328,34 @@ export default function DatasetUpload({ onUploaded }) {
             <div className="pt-2">
                 <button
                     type="submit"
-                    disabled={uploading || !file || workspaces.length === 0}
-                    className="w-full min-h-[44px] rounded-xl bg-neutral-950 dark:bg-white text-white dark:text-neutral-950 py-2.5 px-4 text-xs sm:text-sm font-semibold hover:bg-neutral-800 dark:hover:bg-neutral-100 active:scale-[0.99] transition-all duration-150 flex items-center justify-center gap-2 shadow-md shadow-neutral-950/15 dark:shadow-none cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+                    disabled={uploading || !file || !workspaceId}
+                    className={`group relative overflow-hidden w-full min-h-[46px] rounded-full py-2.5 px-5 text-xs sm:text-sm font-semibold transition-all duration-200 flex items-center justify-center gap-2 ${
+                        !file || !workspaceId
+                            ? "border border-neutral-200/80 dark:border-white/[0.11] bg-neutral-100/90 dark:bg-[#0B0F17]/85 dark:bg-gradient-to-r dark:from-white/[0.03] dark:via-white/[0.06] dark:to-white/[0.03] text-neutral-500 dark:text-[#CBD5E1]/65 shadow-[inset_0_1px_0_rgba(255,255,255,0.08)] cursor-not-allowed"
+                            : uploading
+                            ? "bg-gradient-to-r from-blue-600/80 via-sky-500/80 to-blue-600/80 text-white border border-white/20 cursor-wait"
+                            : "obsidian-cta-btn bg-gradient-to-r from-blue-600 via-sky-500 to-blue-600 hover:brightness-110 active:scale-[0.985] text-white border border-white/20 shadow-[0_10px_30px_-6px_rgba(37,99,235,0.55),inset_0_1px_0_rgba(255,255,255,0.28)] cursor-pointer"
+                    }`}
                 >
+                    {file && !uploading && (
+                        <>
+                            <span aria-hidden="true" className="obsidian-cta-ring" />
+                            <span
+                                aria-hidden="true"
+                                className="pointer-events-none absolute inset-y-0 -left-1/2 w-1/2 -skew-x-12 bg-gradient-to-r from-transparent via-white/30 to-transparent -translate-x-full group-hover:translate-x-[360%] transition-transform duration-700 ease-out"
+                            />
+                        </>
+                    )}
                     {uploading ? (
                         <>
                             <Loader2 className="w-4 h-4 animate-spin" />
-                            <span>Processing & profiling dataset...</span>
+                            <span>Processing &amp; profiling dataset...</span>
                         </>
                     ) : (
-                        <span>Upload Dataset</span>
+                        <>
+                            <UploadCloud className={`w-4 h-4 ${file ? "obsidian-upload-arrow text-white" : "text-sky-500/60 dark:text-sky-400/60"}`} />
+                            <span>Upload Dataset</span>
+                        </>
                     )}
                 </button>
             </div>

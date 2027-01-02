@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo } from "react";
+import { createPortal } from "react-dom";
 import { X } from "lucide-react";
 import { IconButton } from "../ui";
 
@@ -37,20 +38,19 @@ export default function ShortcutSheetModal({ isOpen, onClose }) {
         return () => window.removeEventListener("keydown", onKey);
     }, [isOpen, onClose]);
 
-    if (!isOpen) return null;
+    if (!isOpen || typeof document === "undefined") return null;
 
-    return (
+    return createPortal(
         <div
-            style={{ zIndex: "var(--z-modal)" }}
-            className="fixed inset-0 bg-black/60 flex items-center justify-center p-4"
+            style={{ zIndex: 9999 }}
+            className="modal-backdrop-in fixed inset-0 bg-black/65 backdrop-blur-sm flex items-center justify-center p-4"
             onClick={onClose}
         >
             <div
                 role="dialog"
                 aria-modal="true"
                 aria-label="Keyboard shortcuts"
-                style={{ borderRadius: "var(--radius-xl)", boxShadow: "var(--shadow-2)" }}
-                className="w-full max-w-md bg-[var(--surface)] border border-[var(--border-strong)] p-5 space-y-4"
+                className="modal-glass-in w-full max-w-md rounded-2xl border border-neutral-200/80 dark:border-white/[0.12] bg-white/95 dark:bg-[#050609]/94 backdrop-blur-2xl shadow-[0_28px_72px_rgba(0,0,0,0.8),inset_0_1px_0_rgba(255,255,255,0.12)] p-5 space-y-4"
                 onClick={(e) => e.stopPropagation()}
             >
                 <div className="flex items-center justify-between border-b border-[var(--border)] pb-3">
@@ -70,6 +70,7 @@ export default function ShortcutSheetModal({ isOpen, onClose }) {
                     ))}
                 </div>
             </div>
-        </div>
+        </div>,
+        document.body
     );
 }

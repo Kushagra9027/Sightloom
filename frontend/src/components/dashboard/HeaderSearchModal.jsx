@@ -301,7 +301,7 @@ export default function HeaderSearchModal({
                 </div>
 
                 {/* Category Filter Tabs */}
-                <div className="flex items-center gap-1.5 px-4 py-2.5 border-b border-neutral-200/60 dark:border-white/[0.07] overflow-x-auto bg-white/20 dark:bg-white/[0.015]">
+                <div className="flex items-center gap-1.5 px-4 py-2.5 border-b border-neutral-200/60 dark:border-white/[0.07] overflow-x-auto no-scrollbar bg-white/20 dark:bg-white/[0.015]">
                     {tabs.map((tab) => {
                         const active = category === tab.id;
                         return (

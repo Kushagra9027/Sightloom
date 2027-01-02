@@ -243,7 +243,7 @@ def test_regression_pure_noise_baseline_fallback():
     # When no model beats baseline by at least 1%, baseline must be selected
     assert summary.is_selected_better_than_baseline is False
     assert summary.selected_model_name == "Median Baseline"
-    assert "No advanced candidate outperformed" in summary.selection_rationale
+    assert "No advanced candidate showed meaningful predictive signal above the Median Baseline" in summary.selection_rationale
 
 
 def test_regression_negative_targets_and_outliers():

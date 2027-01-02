@@ -66,7 +66,7 @@ function cloneAndResolveSvg(svgEl, resolveVar) {
 
         const cs = getComputedStyle(src);
         const tag = dst.tagName?.toLowerCase() || "";
-        if (["text", "tspan", "path", "rect", "circle", "line", "polygon", "polyline"].includes(tag)) {
+        if (["text", "tspan", "path", "rect", "circle", "line", "polygon", "polyline", "stop"].includes(tag)) {
             for (const prop of visualProps) {
                 const computedVal = cs.getPropertyValue(prop);
                 if (computedVal && !dst.style[prop]) {
@@ -190,13 +190,20 @@ export async function exportDashboardPng({
 
     ctx.scale(dpr, dpr);
 
-    // Paint theme canvas background
+    // Paint theme obsidian / canvas background + subtle top ambient sheen
     ctx.fillStyle = bg;
+    ctx.fillRect(0, 0, width, height);
+    const isDarkTheme = document.documentElement.classList.contains("dark");
+    const ambientGrad = ctx.createRadialGradient(width * 0.25, 0, 20, width * 0.25, 0, Math.max(width, height) * 0.85);
+    ambientGrad.addColorStop(0, isDarkTheme ? "rgba(56, 189, 248, 0.06)" : "rgba(14, 165, 233, 0.04)");
+    ambientGrad.addColorStop(1, "rgba(0, 0, 0, 0)");
+    ctx.fillStyle = ambientGrad;
     ctx.fillRect(0, 0, width, height);
 
     // Paint export header bar
     ctx.fillStyle = accent;
-    ctx.fillRect(pad, pad, 4, 28);
+    drawRoundedRect(ctx, pad, pad, 4, 30, 2);
+    ctx.fill();
     ctx.fillStyle = text;
     ctx.font = `600 16px ${fontSans}`;
     ctx.fillText(`Sightloom · ${datasetName} (${activeTab})`, pad + 14, pad + 14);
@@ -215,26 +222,49 @@ export async function exportDashboardPng({
     for (const box of cardBoxes) {
         const cx = pad + (box.x - minX);
         const cy = pad + headerH + (box.y - minY);
+        const cardStyle = getComputedStyle(box.el);
+        const cardSurface =
+            cardStyle.getPropertyValue("--surface-ink")?.trim() ||
+            cardStyle.getPropertyValue("--surface")?.trim() ||
+            cardStyle.backgroundColor ||
+            surface;
+        const cardBorder = cardStyle.getPropertyValue("--border")?.trim() || border;
+        const cardText = cardStyle.getPropertyValue("--text")?.trim() || text;
 
         drawRoundedRect(ctx, cx, cy, box.w, box.h, 14);
-        ctx.fillStyle = surface;
+        ctx.fillStyle = cardSurface && cardSurface !== "rgba(0, 0, 0, 0)" ? cardSurface : surface;
         ctx.fill();
         ctx.lineWidth = 1;
-        ctx.strokeStyle = border;
+        ctx.strokeStyle = cardBorder;
         ctx.stroke();
 
-        // Draw card headings / KPI numbers
+        // Top glass specular highlight line
+        if (isDarkTheme) {
+            ctx.save();
+            ctx.beginPath();
+            ctx.moveTo(cx + 14, cy + 0.75);
+            ctx.lineTo(cx + box.w - 14, cy + 0.75);
+            ctx.strokeStyle = "rgba(255, 255, 255, 0.14)";
+            ctx.lineWidth = 1;
+            ctx.stroke();
+            ctx.restore();
+        }
+
+        const parentRect = box.el.getBoundingClientRect();
+
+        // Draw card headings
         const headingEl = box.el.querySelector("h1, h2, h3, h4");
         if (headingEl) {
             const hr = headingEl.getBoundingClientRect();
-            const hx = cx + (hr.left - box.el.getBoundingClientRect().left);
-            const hy = cy + (hr.top - box.el.getBoundingClientRect().top) + 14;
-            ctx.fillStyle = text;
-            ctx.font = `600 13px ${fontSans}`;
-            ctx.fillText((headingEl.textContent || "").trim().slice(0, 65), hx, hy);
+            const hcs = getComputedStyle(headingEl);
+            const hx = cx + (hr.left - parentRect.left);
+            const hy = cy + (hr.top - parentRect.top) + 14;
+            ctx.fillStyle = hcs.color || cardText;
+            ctx.font = `${hcs.fontWeight || "600"} ${hcs.fontSize || "13px"} ${hcs.fontFamily || fontSans}`;
+            ctx.fillText((headingEl.textContent || "").trim().slice(0, 75), hx, hy, Math.max(60, hr.width + 16));
         }
 
-        // Draw KPI numeric text / sublabels when card has no large chart
+        // Collect charts
         const svgs = Array.from(box.el.querySelectorAll("svg")).filter((s) => {
             const sr = s.getBoundingClientRect();
             return sr.width >= 48 && sr.height >= 48 && !s.closest("button");
@@ -244,29 +274,48 @@ export async function exportDashboardPng({
             return cr.width >= 48 && cr.height >= 48;
         });
 
-        if (svgs.length === 0 && canvases.length === 0) {
-            // Render visible text nodes inside KPI / summary cards
-            const parentRect = box.el.getBoundingClientRect();
-            const textEls = Array.from(box.el.querySelectorAll("div, span, p")).filter((node) => {
-                if (node === headingEl || node.children.length > 0) return false;
-                const txt = (node.textContent || "").trim();
-                return txt.length > 0 && txt.length < 120;
-            });
-            for (const node of textEls) {
-                const nr = node.getBoundingClientRect();
-                const cs = getComputedStyle(node);
-                const nx = cx + (nr.left - parentRect.left);
-                const ny = cy + (nr.top - parentRect.top) + Math.min(26, parseFloat(cs.fontSize || "12") * 0.9);
-                ctx.fillStyle = cs.color || text;
-                const fSize = cs.fontSize || "12px";
-                const fWeight = cs.fontWeight || "400";
-                const fam = cs.fontFamily || fontSans;
-                ctx.font = `${fWeight} ${fSize} ${fam}`;
-                ctx.fillText((node.textContent || "").trim(), nx, ny, Math.max(40, nr.width + 12));
-            }
+        // Render visible HTML legends/swatches/badges, subtitles, and KPI values outside SVGs/buttons
+        const swatchEls = Array.from(box.el.querySelectorAll("span, div")).filter((node) => {
+            if (node.closest("svg") || node.closest("button") || node.closest(".recharts-wrapper")) return false;
+            if (node.children.length > 0 || (node.textContent || "").trim().length > 0) return false;
+            const r = node.getBoundingClientRect();
+            if (r.width < 5 || r.width > 18 || r.height < 5 || r.height > 18) return false;
+            const cs = getComputedStyle(node);
+            return cs.backgroundColor && cs.backgroundColor !== "rgba(0, 0, 0, 0)" && cs.backgroundColor !== "transparent";
+        });
+        for (const sw of swatchEls) {
+            const r = sw.getBoundingClientRect();
+            const cs = getComputedStyle(sw);
+            const sx = cx + (r.left - parentRect.left);
+            const sy = cy + (r.top - parentRect.top);
+            ctx.fillStyle = cs.backgroundColor;
+            drawRoundedRect(ctx, sx, sy, r.width, r.height, Math.min(r.width, r.height) / 2);
+            ctx.fill();
         }
 
-        const cardRect = box.el.getBoundingClientRect();
+        const textEls = Array.from(box.el.querySelectorAll("div, span, p")).filter((node) => {
+            if (node === headingEl || node.children.length > 0) return false;
+            if (node.closest("svg") || node.closest("button") || node.closest(".recharts-wrapper") || node.closest('[aria-hidden="true"]')) return false;
+            const cs = getComputedStyle(node);
+            if (cs.display === "none" || cs.visibility === "hidden" || parseFloat(cs.opacity || "1") === 0) return false;
+            const txt = (node.textContent || "").trim();
+            return txt.length > 0 && txt.length < 140;
+        });
+        for (const node of textEls) {
+            const nr = node.getBoundingClientRect();
+            if (nr.width === 0 || nr.height === 0) continue;
+            const cs = getComputedStyle(node);
+            const nx = cx + (nr.left - parentRect.left);
+            const ny = cy + (nr.top - parentRect.top) + Math.min(26, parseFloat(cs.fontSize || "12") * 0.92);
+            ctx.fillStyle = cs.color || cardText;
+            const fSize = cs.fontSize || "12px";
+            const fWeight = cs.fontWeight || "400";
+            const fam = cs.fontFamily || fontSans;
+            ctx.font = `${fWeight} ${fSize} ${fam}`;
+            ctx.fillText((node.textContent || "").trim(), nx, ny, Math.max(40, nr.width + 16));
+        }
+
+        const cardRect = parentRect;
         for (const svgEl of svgs) {
             try {
                 const sr = svgEl.getBoundingClientRect();

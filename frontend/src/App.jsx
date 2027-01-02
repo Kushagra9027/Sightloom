@@ -1,22 +1,23 @@
-import React, { Suspense, lazy } from "react";
+import React, { Suspense } from "react";
 import { BrowserRouter, Routes, Route, Navigate, useLocation } from "react-router-dom";
 import { ThemeProvider } from "./context/ThemeContext";
 import { PaletteProvider } from "./context/PaletteContext";
 import { AuthProvider } from "./context/AuthContext";
 import ProtectedRoute from "./components/auth/ProtectedRoute";
 import SightloomLogo from "./components/common/SightloomLogo";
+import lazyWithRetry from "./utils/lazyWithRetry";
 
-// Route-level code splitting for fast initial bundle
-const LoginPage = lazy(() => import("./pages/LoginPage"));
-const SignupPage = lazy(() => import("./pages/SignupPage"));
-const ForgotPasswordPage = lazy(() => import("./pages/ForgotPasswordPage"));
-const ResetPasswordPage = lazy(() => import("./pages/ResetPasswordPage"));
-const OAuthCallbackPage = lazy(() => import("./pages/OAuthCallbackPage"));
-const Dashboard = lazy(() => import("./pages/Dashboard"));
-const LandingPage = lazy(() => import("./pages/LandingPage"));
-const NotFoundPage = lazy(() => import("./pages/NotFoundPage"));
-const DevComponentsPage = lazy(() => import("./pages/DevComponentsPage"));
-const DevDesignPage = lazy(() => import("./pages/DevDesignPage"));
+// Route-level code splitting for fast initial bundle with stale-chunk auto-recovery
+const LoginPage = lazyWithRetry(() => import("./pages/LoginPage"));
+const SignupPage = lazyWithRetry(() => import("./pages/SignupPage"));
+const ForgotPasswordPage = lazyWithRetry(() => import("./pages/ForgotPasswordPage"));
+const ResetPasswordPage = lazyWithRetry(() => import("./pages/ResetPasswordPage"));
+const OAuthCallbackPage = lazyWithRetry(() => import("./pages/OAuthCallbackPage"));
+const Dashboard = lazyWithRetry(() => import("./pages/Dashboard"));
+const LandingPage = lazyWithRetry(() => import("./pages/LandingPage"));
+const NotFoundPage = lazyWithRetry(() => import("./pages/NotFoundPage"));
+const DevComponentsPage = lazyWithRetry(() => import("./pages/DevComponentsPage"));
+const DevDesignPage = lazyWithRetry(() => import("./pages/DevDesignPage"));
 
 function PageFallback() {
     return (
@@ -47,8 +48,8 @@ function OAuthRedirectInterceptor({ children }) {
 export default function App() {
     return (
         <ThemeProvider>
-            <PaletteProvider>
-                <AuthProvider>
+            <AuthProvider>
+                <PaletteProvider>
                     <BrowserRouter>
                         <OAuthRedirectInterceptor>
                             <Suspense fallback={<PageFallback />}>
@@ -95,8 +96,8 @@ export default function App() {
                             </Suspense>
                         </OAuthRedirectInterceptor>
                     </BrowserRouter>
-                </AuthProvider>
-            </PaletteProvider>
+                </PaletteProvider>
+            </AuthProvider>
         </ThemeProvider>
     );
 }

@@ -1,4 +1,5 @@
 import React, { useState, useMemo, useRef, useEffect } from "react";
+import { createPortal } from "react-dom";
 import {
     Upload,
     Compass,
@@ -17,7 +18,8 @@ import {
     Search,
     Flame,
     Eye,
-    EyeOff
+    EyeOff,
+    X
 } from "lucide-react";
 
 /**
@@ -158,15 +160,9 @@ export default function WorkspaceOverview({
         });
     };
 
-    // Close streak popover on click outside or Escape
+    // Close streak modal on Escape
     useEffect(() => {
         if (!streakDropdownOpen) return;
-
-        const handleClickOutside = (e) => {
-            if (streakDropdownRef.current && !streakDropdownRef.current.contains(e.target)) {
-                setStreakDropdownOpen(false);
-            }
-        };
 
         const handleKeyDown = (e) => {
             if (e.key === "Escape") {
@@ -174,12 +170,8 @@ export default function WorkspaceOverview({
             }
         };
 
-        document.addEventListener("mousedown", handleClickOutside);
         document.addEventListener("keydown", handleKeyDown);
-        return () => {
-            document.removeEventListener("mousedown", handleClickOutside);
-            document.removeEventListener("keydown", handleKeyDown);
-        };
+        return () => document.removeEventListener("keydown", handleKeyDown);
     }, [streakDropdownOpen]);
 
     // Real statistics calculation - strictly real backend data
@@ -404,7 +396,7 @@ export default function WorkspaceOverview({
         return (
             <div className="space-y-6 sm:space-y-8 animate-landing-enter">
                 {/* Welcome Heading Banner */}
-                <div className="rounded-3xl border border-neutral-200/80 dark:border-[#20232A]/70 bg-white dark:bg-[#0D0F13] p-6 sm:p-10 shadow-xs relative overflow-hidden">
+                <div className="rounded-3xl border border-white/75 dark:border-white/[0.09] bg-white/78 dark:bg-[#080A0E]/78 backdrop-blur-xl p-6 sm:p-10 shadow-[0_8px_32px_rgba(15,23,42,0.05),inset_0_1px_0_rgba(255,255,255,0.85)] dark:shadow-[0_16px_48px_rgba(0,0,0,0.45),inset_0_1px_0_rgba(255,255,255,0.08)] relative overflow-hidden">
                     <div className="relative z-10 max-w-3xl">
                         <h1 className="text-2xl sm:text-4xl font-extrabold tracking-tight text-neutral-900 dark:text-[#F7F8FA] font-display heading-depth">
                             {displayName ? `Welcome to Sightloom, ${displayName}` : "Welcome to Sightloom"}
@@ -452,7 +444,7 @@ export default function WorkspaceOverview({
 
                     <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-4 gap-3 sm:gap-4">
                         {/* Step 1 */}
-                        <div className="rounded-2xl border border-neutral-200/80 dark:border-[#20232A]/70 bg-white dark:bg-[#0D0F13] p-5 shadow-xs flex flex-col justify-between hover:border-blue-500/40 transition">
+                        <div className="rounded-2xl border border-white/75 dark:border-white/[0.09] bg-white/76 dark:bg-[#080A0E]/76 backdrop-blur-xl p-5 shadow-[0_6px_24px_rgba(15,23,42,0.04),inset_0_1px_0_rgba(255,255,255,0.85)] dark:shadow-[0_12px_36px_rgba(0,0,0,0.4),inset_0_1px_0_rgba(255,255,255,0.08)] flex flex-col justify-between hover:border-blue-500/40 transition">
                             <div>
                                 <div className="flex items-center justify-between mb-3">
                                     <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-blue-500/10 text-blue-600 dark:text-blue-400 text-xs font-bold border border-blue-500/20">
@@ -473,7 +465,7 @@ export default function WorkspaceOverview({
                         </div>
 
                         {/* Step 2 */}
-                        <div className="rounded-2xl border border-neutral-200/80 dark:border-[#20232A]/70 bg-white dark:bg-[#0D0F13] p-5 shadow-xs flex flex-col justify-between hover:border-emerald-500/40 transition">
+                        <div className="rounded-2xl border border-white/75 dark:border-white/[0.09] bg-white/76 dark:bg-[#080A0E]/76 backdrop-blur-xl p-5 shadow-[0_6px_24px_rgba(15,23,42,0.04),inset_0_1px_0_rgba(255,255,255,0.85)] dark:shadow-[0_12px_36px_rgba(0,0,0,0.4),inset_0_1px_0_rgba(255,255,255,0.08)] flex flex-col justify-between hover:border-emerald-500/40 transition">
                             <div>
                                 <div className="flex items-center justify-between mb-3">
                                     <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 text-xs font-bold border border-emerald-500/20">
@@ -494,7 +486,7 @@ export default function WorkspaceOverview({
                         </div>
 
                         {/* Step 3 */}
-                        <div className="rounded-2xl border border-neutral-200/80 dark:border-[#20232A]/70 bg-white dark:bg-[#0D0F13] p-5 shadow-xs flex flex-col justify-between hover:border-sky-500/40 transition">
+                        <div className="rounded-2xl border border-white/75 dark:border-white/[0.09] bg-white/76 dark:bg-[#080A0E]/76 backdrop-blur-xl p-5 shadow-[0_6px_24px_rgba(15,23,42,0.04),inset_0_1px_0_rgba(255,255,255,0.85)] dark:shadow-[0_12px_36px_rgba(0,0,0,0.4),inset_0_1px_0_rgba(255,255,255,0.08)] flex flex-col justify-between hover:border-sky-500/40 transition">
                             <div>
                                 <div className="flex items-center justify-between mb-3">
                                     <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-sky-500/10 text-sky-600 dark:text-sky-400 text-xs font-bold border border-sky-500/20">
@@ -515,7 +507,7 @@ export default function WorkspaceOverview({
                         </div>
 
                         {/* Step 4 */}
-                        <div className="rounded-2xl border border-neutral-200/80 dark:border-[#20232A]/70 bg-white dark:bg-[#0D0F13] p-5 shadow-xs flex flex-col justify-between hover:border-indigo-500/40 transition">
+                        <div className="rounded-2xl border border-white/75 dark:border-white/[0.09] bg-white/76 dark:bg-[#080A0E]/76 backdrop-blur-xl p-5 shadow-[0_6px_24px_rgba(15,23,42,0.04),inset_0_1px_0_rgba(255,255,255,0.85)] dark:shadow-[0_12px_36px_rgba(0,0,0,0.4),inset_0_1px_0_rgba(255,255,255,0.08)] flex flex-col justify-between hover:border-indigo-500/40 transition">
                             <div>
                                 <div className="flex items-center justify-between mb-3">
                                     <span className="flex h-7 w-7 items-center justify-center rounded-lg bg-indigo-500/10 text-indigo-600 dark:text-indigo-400 text-xs font-bold border border-indigo-500/20">
@@ -540,7 +532,7 @@ export default function WorkspaceOverview({
                 {/* Direct Action Dropzone Trigger Area */}
                 <div
                     onClick={onOpenUpload}
-                    className="rounded-3xl border border-dashed border-neutral-300 dark:border-[#20232A] hover:border-blue-500/50 dark:hover:border-blue-500/50 bg-white dark:bg-[#0D0F13] p-8 sm:p-12 text-center cursor-pointer transition-all group shadow-xs"
+                    className="rounded-3xl border border-dashed border-neutral-300/90 dark:border-white/[0.14] hover:border-blue-500/50 dark:hover:border-blue-500/50 bg-white/72 dark:bg-[#080A0E]/72 backdrop-blur-xl p-8 sm:p-12 text-center cursor-pointer transition-all group shadow-[0_8px_30px_rgba(15,23,42,0.04),inset_0_1px_0_rgba(255,255,255,0.85)] dark:shadow-[0_14px_40px_rgba(0,0,0,0.42),inset_0_1px_0_rgba(255,255,255,0.08)]"
                 >
                     <div className="flex h-12 w-12 mx-auto items-center justify-center rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20 mb-4 group-hover:scale-105 transition-transform">
                         <Upload className="w-6 h-6" />
@@ -549,7 +541,7 @@ export default function WorkspaceOverview({
                         Click here or drag a dataset file to get started
                     </h3>
                     <p className="mt-1 text-xs text-neutral-500 dark:text-[#A7ADB8] max-w-sm mx-auto font-sans">
-                        Supports CSV, XLSX, and XLS up to 25 MB with automatic schema validation.
+                        Supports CSV, TSV, XLSX, XLS, JSON, or Parquet up to 100 MB with automatic schema validation.
                     </p>
                 </div>
             </div>
@@ -560,34 +552,57 @@ export default function WorkspaceOverview({
     // RETURNING USER WORKSPACE OVERVIEW (V5 DEEP BLACK + FULL-WIDTH ACTIVITY)
     // -------------------------------------------------------------------------
     return (
-        <div className="space-y-4 sm:space-y-5 animate-landing-enter">
+        <div className="space-y-6 sm:space-y-7 animate-landing-enter">
             {/* ----------------------------------------------------------------- */}
-            {/* 1. WELCOME SECTION (Clean, editorial, Upload Dataset is main CTA)  */}
+            {/* 1. EDITORIAL FLOWING HERO (No heavy box outline; open obsidian)  */}
             {/* ----------------------------------------------------------------- */}
-            <div className="rounded-3xl border border-neutral-200/80 dark:border-[#20232A]/60 bg-white dark:bg-[#0D0F13]/90 p-5 sm:p-6 shadow-xs relative overflow-hidden">
+            <div className="relative overflow-visible px-1 sm:px-2 pt-2 pb-1">
+                {/* Soft atmospheric radial glow dissolving smoothly behind hero without box clipping */}
+                <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute -top-24 -left-16 h-64 w-[460px] rounded-full bg-sky-500/[0.08] dark:bg-sky-500/[0.09] blur-[100px]"
+                />
+                <div
+                    aria-hidden="true"
+                    className="pointer-events-none absolute -top-12 right-4 h-52 w-80 rounded-full bg-indigo-500/[0.07] dark:bg-violet-500/[0.075] blur-[105px]"
+                />
+
                 <div className="relative z-10 flex flex-col md:flex-row md:items-center justify-between gap-5">
                     <div className="max-w-2xl">
-                        <h1 className="text-2xl sm:text-3xl font-extrabold tracking-tight text-neutral-900 dark:text-[#F7F8FA] font-display heading-depth">
+                        <h1 className="text-2xl sm:text-[32px] font-extrabold tracking-tight text-neutral-900 dark:text-[#F7F8FA] font-display heading-depth">
                             {displayName ? `Welcome back, ${displayName}` : "Welcome back"}
                         </h1>
 
-                        <p className="mt-1.5 text-xs sm:text-sm text-neutral-500 dark:text-[#A7ADB8] leading-relaxed font-sans">
+                        <p className="mt-1.5 text-xs sm:text-sm text-neutral-500 dark:text-[#9CA3AF] leading-relaxed font-sans">
                             Your workspace is ready. Continue exploring your data or start something new.
                         </p>
                     </div>
 
-                    {/* Main Welcome-Panel Action - Confident Electric Blue */}
+                    {/* Main Welcome-Panel Action — Vibrant Blue Glass Pill with Interactive Motion */}
                     <div className="shrink-0 flex items-center gap-3">
                         <button
                             type="button"
                             onClick={onOpenUpload}
-                            className="inline-flex items-center gap-2 rounded-xl bg-blue-600 hover:bg-blue-500 active:scale-[0.98] text-white shadow-md shadow-blue-600/20 px-4.5 py-2.5 sm:py-2.5 text-xs sm:text-sm font-semibold transition cursor-pointer"
+                            className="obsidian-cta-btn group relative overflow-hidden inline-flex items-center gap-2.5 rounded-full bg-gradient-to-r from-blue-600 via-sky-500 to-blue-600 hover:brightness-110 active:scale-[0.97] text-white backdrop-blur-2xl shadow-[0_8px_28px_-6px_rgba(37,99,235,0.55),inset_0_1px_0_rgba(255,255,255,0.3)] hover:shadow-[0_14px_38px_-6px_rgba(56,189,248,0.65),inset_0_1px_0_rgba(255,255,255,0.4)] border border-white/20 px-5 py-2.5 text-xs sm:text-sm font-semibold transition-all duration-300 cursor-pointer whitespace-nowrap"
                         >
-                            <Upload className="w-4 h-4" />
-                            <span>Upload Dataset</span>
+                            {/* Animated Orbiting Specular Rim */}
+                            <span aria-hidden="true" className="obsidian-cta-ring" />
+                            {/* Moving Glass Sheen Sweep on Hover */}
+                            <span
+                                aria-hidden="true"
+                                className="pointer-events-none absolute inset-y-0 -left-1/2 w-1/2 -skew-x-12 bg-gradient-to-r from-transparent via-white/30 to-transparent -translate-x-full group-hover:translate-x-[360%] transition-transform duration-700 ease-out"
+                            />
+                            <Upload className="obsidian-upload-arrow relative z-10 w-4 h-4 text-white transition-transform" />
+                            <span className="relative z-10 tracking-[-0.01em]">Upload Dataset</span>
                         </button>
                     </div>
                 </div>
+
+                {/* Soft fading horizon hairline instead of full-box cut */}
+                <div
+                    aria-hidden="true"
+                    className="mt-6 h-px w-full bg-gradient-to-r from-neutral-300/70 via-neutral-200/35 to-transparent dark:from-white/[0.08] dark:via-white/[0.03] dark:to-transparent"
+                />
             </div>
 
             {/* ----------------------------------------------------------------- */}
@@ -641,18 +656,25 @@ export default function WorkspaceOverview({
                         statsOverflowVisible && showStats ? "overflow-visible" : "overflow-hidden"
                     }`}
                 >
-                <div className="grid grid-cols-2 lg:grid-cols-4 gap-2.5 sm:gap-3">
+                {/* Unified Deep Obsidian Translucent Ribbon */}
+                <div className="relative overflow-hidden rounded-3xl border border-neutral-200/70 dark:border-white/[0.045] bg-white/60 dark:bg-[#050609]/85 backdrop-blur-2xl shadow-[0_8px_32px_rgba(15,23,42,0.04)] dark:shadow-[0_20px_50px_rgba(0,0,0,0.65)] grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-neutral-200/60 dark:divide-white/[0.04]">
+                    {/* Top whisper specular edge */}
+                    <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-x-8 top-0 h-px bg-gradient-to-r from-transparent via-white/70 dark:via-white/20 to-transparent"
+                    />
+
                     {/* Stat 1: Total Datasets */}
                     <div
-                        className={`rounded-2xl border border-neutral-200/80 dark:border-[#20232A]/70 bg-white dark:bg-[#0D0F13] p-4 sm:p-5 shadow-xs hover:border-blue-500/40 transition-all duration-350 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                        className={`p-4 sm:p-5 hover:bg-white/40 dark:hover:bg-white/[0.025] transition-all duration-350 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                             showStats
                                 ? "opacity-100 scale-100 translate-x-0 translate-y-0 blur-0 delay-0"
                                 : "opacity-0 scale-[0.92] -translate-x-3 -translate-y-2 blur-[2px]"
                         }`}
                     >
                         <div className="flex items-center justify-between">
-                            <span className="text-xs font-medium text-neutral-500 dark:text-[#A7ADB8]">Total Datasets</span>
-                            <Database className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                            <span className="text-xs font-medium text-neutral-500 dark:text-[#9CA3AF]">Total Datasets</span>
+                            <Database className="w-4 h-4 text-blue-600 dark:text-sky-400" />
                         </div>
                         <div className="mt-2.5 flex items-baseline gap-2">
                             <span className="text-2xl sm:text-3xl font-bold text-neutral-900 dark:text-[#F7F8FA] tracking-tight tabular-nums font-mono number-depth">
@@ -664,14 +686,14 @@ export default function WorkspaceOverview({
 
                     {/* Stat 2: Total Analyses */}
                     <div
-                        className={`rounded-2xl border border-neutral-200/80 dark:border-[#20232A]/70 bg-white dark:bg-[#0D0F13] p-4 sm:p-5 shadow-xs hover:border-emerald-500/40 transition-all duration-350 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                        className={`p-4 sm:p-5 hover:bg-white/40 dark:hover:bg-white/[0.025] transition-all duration-350 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                             showStats
                                 ? "opacity-100 scale-100 translate-x-0 translate-y-0 blur-0 delay-[35ms]"
                                 : "opacity-0 scale-[0.92] -translate-x-1 -translate-y-3 blur-[2px]"
                         }`}
                     >
                         <div className="flex items-center justify-between">
-                            <span className="text-xs font-medium text-neutral-500 dark:text-[#A7ADB8]">Total Analyses</span>
+                            <span className="text-xs font-medium text-neutral-500 dark:text-[#9CA3AF]">Total Analyses</span>
                             <Compass className="w-4 h-4 text-emerald-600 dark:text-emerald-400" />
                         </div>
                         <div className="mt-2.5 flex items-baseline gap-2">
@@ -684,34 +706,34 @@ export default function WorkspaceOverview({
 
                     {/* Stat 3: Prediction Models */}
                     <div
-                        className={`rounded-2xl border border-neutral-200/80 dark:border-[#20232A]/70 bg-white dark:bg-[#0D0F13] p-4 sm:p-5 shadow-xs hover:border-blue-500/40 transition-all duration-350 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                        className={`p-4 sm:p-5 hover:bg-white/40 dark:hover:bg-white/[0.025] transition-all duration-350 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                             showStats
                                 ? "opacity-100 scale-100 translate-x-0 translate-y-0 blur-0 delay-[70ms]"
                                 : "opacity-0 scale-[0.92] translate-x-1 -translate-y-3 blur-[2px]"
                         }`}
                     >
                         <div className="flex items-center justify-between">
-                            <span className="text-xs font-medium text-neutral-500 dark:text-[#A7ADB8]">Prediction Models</span>
-                            <BrainCircuit className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                            <span className="text-xs font-medium text-neutral-500 dark:text-[#9CA3AF]">Prediction Models</span>
+                            <BrainCircuit className="w-4 h-4 text-violet-600 dark:text-violet-400" />
                         </div>
                         <div className="mt-2.5 flex items-baseline gap-2">
                             <span className="text-2xl sm:text-3xl font-bold text-neutral-900 dark:text-[#F7F8FA] tracking-tight tabular-nums font-mono number-depth">
                                 {totalPredictionModels}
                             </span>
-                            <span className="text-[11px] text-blue-600 dark:text-blue-400 font-medium">models</span>
+                            <span className="text-[11px] text-violet-600 dark:text-violet-400 font-medium">models</span>
                         </div>
                     </div>
 
                     {/* Stat 4: Total Events */}
                     <div
-                        className={`rounded-2xl border border-neutral-200/80 dark:border-[#20232A]/70 bg-white dark:bg-[#0D0F13] p-4 sm:p-5 shadow-xs hover:border-blue-500/40 transition-all duration-350 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                        className={`p-4 sm:p-5 hover:bg-white/40 dark:hover:bg-white/[0.025] transition-all duration-350 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                             showStats
                                 ? "opacity-100 scale-100 translate-x-0 translate-y-0 blur-0 delay-[105ms]"
                                 : "opacity-0 scale-[0.92] translate-x-3 -translate-y-2 blur-[2px]"
                         }`}
                     >
                         <div className="flex items-center justify-between">
-                            <span className="text-xs font-medium text-neutral-500 dark:text-[#A7ADB8]">Total Events</span>
+                            <span className="text-xs font-medium text-neutral-500 dark:text-[#9CA3AF]">Total Events</span>
                             <Activity className="w-4 h-4 text-neutral-400 dark:text-[#777F8C]" />
                         </div>
                         <div className="mt-2.5 flex items-baseline gap-2">
@@ -725,14 +747,18 @@ export default function WorkspaceOverview({
 
                 <div
                     data-testid="public-activity-card"
-                    className={`w-full max-w-full min-w-0 overflow-x-hidden rounded-3xl border border-neutral-200/80 dark:border-[#20232A]/70 bg-white dark:bg-[#0D0F13] px-5 py-3.5 sm:px-6 sm:py-4 shadow-xs relative transition-all duration-350 ease-[cubic-bezier(0.22,1,0.36,1)] ${
+                    className={`w-full max-w-full min-w-0 rounded-3xl border border-neutral-200/65 dark:border-white/[0.045] bg-white/60 dark:bg-[#050609]/85 backdrop-blur-2xl px-5 py-3.5 sm:px-6 sm:py-4 shadow-[0_8px_32px_rgba(15,23,42,0.04)] dark:shadow-[0_20px_50px_rgba(0,0,0,0.65)] relative transition-all duration-350 ease-[cubic-bezier(0.22,1,0.36,1)] ${
                         showStats
                             ? "opacity-100 scale-100 translate-y-0 blur-0 delay-[90ms]"
                             : "opacity-0 scale-[0.96] translate-y-3 blur-[2px]"
                     }`}
                 >
+                    <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-x-10 top-0 h-px bg-gradient-to-r from-transparent via-white/70 dark:via-white/20 to-transparent"
+                    />
                     {/* Section Header: Contribution Count + Active Days/Max Streak + Right Controls */}
-                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2.5 border-b border-neutral-100 dark:border-[#20232A]">
+                    <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-2 pb-2.5 border-b border-neutral-200/60 dark:border-white/[0.05]">
                         <div>
                             <div className="flex items-baseline gap-2 flex-wrap">
                                 <span className="text-lg sm:text-xl font-extrabold tabular-nums text-neutral-900 dark:text-[#F7F8FA] font-display leading-none">
@@ -783,24 +809,43 @@ export default function WorkspaceOverview({
                                     <Flame className="w-4 h-4 text-amber-500 dark:text-amber-400" />
                                 </button>
 
-                                {/* Interactive Dropdown / Popover */}
-                                {streakDropdownOpen && (
-                                    <div
-                                        role="dialog"
-                                        aria-label="Login streak activity details"
-                                        className="absolute right-0 mt-2 w-72 sm:w-80 rounded-2xl border border-neutral-200 dark:border-[#20232A] bg-white dark:bg-[#0D0F13] p-4 sm:p-5 shadow-2xl z-40 animate-fadeIn"
-                                    >
-                                        <div className="flex items-center justify-between">
-                                            <div className="flex items-center gap-2">
-                                                <Flame className="w-4 h-4 text-amber-500 dark:text-amber-400" />
-                                                <span className="text-[11px] font-bold uppercase tracking-wider text-neutral-400 dark:text-[#777F8C] font-mono">
-                                                    Login Streak
-                                                </span>
-                                            </div>
-                                            <span className="text-[10px] font-mono text-neutral-400 dark:text-[#777F8C]">
-                                                Consecutive
-                                            </span>
-                                        </div>
+                                {/* Centered Frosted Obsidian Glass Modal (never overlaps hero CTA or cards) */}
+                                {streakDropdownOpen &&
+                                    typeof document !== "undefined" &&
+                                    createPortal(
+                                        <div
+                                            style={{ zIndex: 9990 }}
+                                            className="fixed inset-0 bg-black/60 backdrop-blur-sm modal-backdrop-in flex items-center justify-center p-4"
+                                            onClick={() => setStreakDropdownOpen(false)}
+                                        >
+                                            <div
+                                                role="dialog"
+                                                aria-modal="true"
+                                                aria-label="Login streak activity details"
+                                                onClick={(e) => e.stopPropagation()}
+                                                className="modal-glass-in w-full max-w-sm rounded-3xl border border-neutral-200/90 dark:border-white/[0.12] bg-white/95 dark:bg-[#05070B]/94 backdrop-blur-2xl backdrop-saturate-150 p-5 sm:p-6 shadow-[0_28px_72px_-14px_rgba(0,0,0,0.88),inset_0_1px_0_rgba(255,255,255,0.14)] relative"
+                                            >
+                                                <div className="flex items-center justify-between gap-2">
+                                                    <div className="flex items-center gap-2">
+                                                        <Flame className="w-4 h-4 text-amber-500 dark:text-amber-400" />
+                                                        <span className="text-[11px] font-bold uppercase tracking-wider text-neutral-400 dark:text-[#777F8C] font-mono">
+                                                            Login Streak
+                                                        </span>
+                                                    </div>
+                                                    <div className="flex items-center gap-2">
+                                                        <span className="text-[10px] font-mono text-neutral-400 dark:text-[#777F8C]">
+                                                            Consecutive
+                                                        </span>
+                                                        <button
+                                                            type="button"
+                                                            onClick={() => setStreakDropdownOpen(false)}
+                                                            aria-label="Close login streak dialog"
+                                                            className="p-1 rounded-lg text-neutral-400 hover:text-neutral-900 dark:hover:text-white hover:bg-neutral-100 dark:hover:bg-white/[0.08] transition cursor-pointer"
+                                                        >
+                                                            <X className="w-3.5 h-3.5" />
+                                                        </button>
+                                                    </div>
+                                                </div>
 
                                         {/* Streak Count Hero */}
                                         <div className="mt-3">
@@ -853,11 +898,13 @@ export default function WorkspaceOverview({
                                         </div>
 
                                         {/* Explanation note */}
-                                        <p className="mt-3.5 pt-3 border-t border-neutral-100 dark:border-[#20232A] text-[11px] text-neutral-400 dark:text-[#777F8C] leading-relaxed font-sans">
+                                        <p className="mt-3.5 pt-3 border-t border-neutral-100 dark:border-white/[0.06] text-[11px] text-neutral-400 dark:text-[#777F8C] leading-relaxed font-sans">
                                             Log in daily to build your consecutive streak. Streaks calculate on calendar days based on your local timezone.
                                         </p>
-                                    </div>
-                                )}
+                                            </div>
+                                        </div>,
+                                        document.body
+                                    )}
                             </div>
 
                             {/* Period Selector Pill (Current rolling year vs Calendar year) */}
@@ -886,14 +933,14 @@ export default function WorkspaceOverview({
                         </div>
                     </div>
 
-                    {/* Month-Grouped Heat Map Grid - Full Width Edge-to-Edge */}
-                    <div className="mt-2 overflow-x-auto overflow-y-hidden px-1 py-1 [scrollbar-width:none] [&::-webkit-scrollbar]:hidden">
-                        <div className="w-full min-w-[660px] flex items-end justify-between gap-1 xl:gap-2 select-none">
+                    {/* Month-Grouped Heat Map Grid - Responsive edge-to-edge without visible scrollbar */}
+                    <div className="mt-2 overflow-x-auto overflow-y-hidden no-scrollbar px-0.5 py-1">
+                        <div className="w-full min-w-[520px] flex items-end justify-between gap-1 xl:gap-2 select-none">
                             {monthlyCalendarBlocks.map((month) => (
                                 <div key={month.key} className="flex flex-col items-center shrink-0">
-                                    <div className="flex gap-[2px] xl:gap-[2.5px]">
+                                    <div className="flex gap-[1.5px] sm:gap-[2px] xl:gap-[2.5px]">
                                         {month.weeks.map((week, wIdx) => (
-                                            <div key={`${month.key}-w-${wIdx}`} className="flex flex-col gap-[2px] xl:gap-[2.5px]">
+                                            <div key={`${month.key}-w-${wIdx}`} className="flex flex-col gap-[1.5px] sm:gap-[2px] xl:gap-[2.5px]">
                                                 {week.map((day, dIdx) =>
                                                     day ? (
                                                         <div
@@ -909,7 +956,7 @@ export default function WorkspaceOverview({
                                                                               : `${day.count} ${day.count === 1 ? "activity" : "activities"}`
                                                                       }`
                                                             }
-                                                            className={`w-[8.5px] h-[8.5px] lg:w-[9.5px] lg:h-[9.5px] xl:w-[10px] xl:h-[10px] 2xl:w-[11px] 2xl:h-[11px] rounded-[2.5px] transition-all duration-150 ${
+                                                            className={`w-[7.5px] h-[7.5px] sm:w-[8.5px] sm:h-[8.5px] lg:w-[9.5px] lg:h-[9.5px] xl:w-[10px] xl:h-[10px] 2xl:w-[11px] 2xl:h-[11px] rounded-[2.5px] transition-all duration-150 ${
                                                                 day.isFuture
                                                                     ? "bg-[#EBEDF0]/40 dark:bg-[#1E232E]/40 pointer-events-none"
                                                                     : `${getCellColor(day.count)} cursor-pointer hover:ring-1 hover:ring-neutral-500/60 dark:hover:ring-white/60`
@@ -922,7 +969,7 @@ export default function WorkspaceOverview({
                                                     ) : (
                                                         <div
                                                             key={`${month.key}-empty-${wIdx}-${dIdx}`}
-                                                            className="w-[8.5px] h-[8.5px] lg:w-[9.5px] lg:h-[9.5px] xl:w-[10px] xl:h-[10px] 2xl:w-[11px] 2xl:h-[11px]"
+                                                            className="w-[7.5px] h-[7.5px] sm:w-[8.5px] sm:h-[8.5px] lg:w-[9.5px] lg:h-[9.5px] xl:w-[10px] xl:h-[10px] 2xl:w-[11px] 2xl:h-[11px]"
                                                             aria-hidden="true"
                                                         />
                                                     )
@@ -984,7 +1031,7 @@ export default function WorkspaceOverview({
             </section>
 
             {/* ----------------------------------------------------------------- */}
-            {/* 5. QUICK ACTIONS SECTION (4 clean, compact interactive cards)    */}
+            {/* 5. QUICK ACTIONS SECTION (Fluid translucent mist tiles, no boxy cage) */}
             {/* ----------------------------------------------------------------- */}
             <div>
                 <h2 className="text-xs font-bold uppercase tracking-wider text-neutral-400 dark:text-[#777F8C] mb-3 px-1 font-mono">
@@ -995,27 +1042,29 @@ export default function WorkspaceOverview({
                     {/* Action 1: Upload Dataset */}
                     <div
                         onClick={onOpenUpload}
-                        className="group rounded-2xl border border-neutral-200/80 dark:border-[#20232A]/70 bg-white dark:bg-[#0D0F13] p-4 sm:p-5 shadow-xs hover:border-blue-500/40 transition-all cursor-pointer"
+                        className="group relative overflow-hidden rounded-2xl border border-neutral-200/60 dark:border-white/[0.045] bg-white/55 dark:bg-[#050609]/85 dark:bg-gradient-to-br dark:from-white/[0.02] dark:via-transparent dark:to-transparent backdrop-blur-2xl p-4 sm:p-5 hover:border-blue-500/35 hover:-translate-y-0.5 hover:shadow-[0_14px_34px_-12px_rgba(37,99,235,0.35)] transition-all duration-250 cursor-pointer"
                     >
+                        <div aria-hidden="true" className="pointer-events-none absolute -top-10 -right-10 h-24 w-24 rounded-full bg-blue-500/0 group-hover:bg-blue-500/15 blur-2xl transition-colors duration-300" />
                         <div className="flex items-center justify-between mb-3">
-                            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20 group-hover:scale-105 transition-transform">
+                            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-500/10 text-blue-600 dark:text-sky-400 border border-blue-500/20 group-hover:scale-105 transition-transform">
                                 <Upload className="w-4 h-4" />
                             </div>
-                            <ArrowUpRight className="w-4 h-4 text-neutral-400 dark:text-[#777F8C] group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors" />
+                            <ArrowUpRight className="w-4 h-4 text-neutral-400 dark:text-[#777F8C] group-hover:text-blue-600 dark:group-hover:text-sky-400 transition-colors" />
                         </div>
-                        <h3 className="text-xs sm:text-sm font-bold text-neutral-900 dark:text-[#F7F8FA] group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors font-display heading-depth">
+                        <h3 className="text-xs sm:text-sm font-bold text-neutral-900 dark:text-[#F7F8FA] group-hover:text-blue-600 dark:group-hover:text-sky-400 transition-colors font-display heading-depth">
                             Upload Dataset
                         </h3>
-                        <p className="mt-1 text-[11px] sm:text-xs text-neutral-500 dark:text-[#A7ADB8] line-clamp-2 font-sans">
-                            Add CSV, XLSX, or XLS files up to 25 MB
+                        <p className="mt-1 text-[11px] sm:text-xs text-neutral-500 dark:text-[#9CA3AF] line-clamp-2 font-sans">
+                            Add CSV, XLSX, JSON, or Parquet files up to 100 MB
                         </p>
                     </div>
 
                     {/* Action 2: Explore Data */}
                     <div
                         onClick={onExploreData}
-                        className="group rounded-2xl border border-neutral-200/80 dark:border-[#20232A]/70 bg-white dark:bg-[#0D0F13] p-4 sm:p-5 shadow-xs hover:border-emerald-500/40 transition-all cursor-pointer"
+                        className="group relative overflow-hidden rounded-2xl border border-neutral-200/60 dark:border-white/[0.045] bg-white/55 dark:bg-[#050609]/85 dark:bg-gradient-to-br dark:from-white/[0.02] dark:via-transparent dark:to-transparent backdrop-blur-2xl p-4 sm:p-5 hover:border-emerald-500/35 hover:-translate-y-0.5 hover:shadow-[0_14px_34px_-12px_rgba(16,185,129,0.32)] transition-all duration-250 cursor-pointer"
                     >
+                        <div aria-hidden="true" className="pointer-events-none absolute -top-10 -right-10 h-24 w-24 rounded-full bg-emerald-500/0 group-hover:bg-emerald-500/15 blur-2xl transition-colors duration-300" />
                         <div className="flex items-center justify-between mb-3">
                             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 group-hover:scale-105 transition-transform">
                                 <Compass className="w-4 h-4" />
@@ -1025,7 +1074,7 @@ export default function WorkspaceOverview({
                         <h3 className="text-xs sm:text-sm font-bold text-neutral-900 dark:text-[#F7F8FA] group-hover:text-emerald-600 dark:group-hover:text-emerald-400 transition-colors font-display heading-depth">
                             Explore Data
                         </h3>
-                        <p className="mt-1 text-[11px] sm:text-xs text-neutral-500 dark:text-[#A7ADB8] line-clamp-2 font-sans">
+                        <p className="mt-1 text-[11px] sm:text-xs text-neutral-500 dark:text-[#9CA3AF] line-clamp-2 font-sans">
                             Distributions, correlations & statistical profiles
                         </p>
                     </div>
@@ -1033,8 +1082,9 @@ export default function WorkspaceOverview({
                     {/* Action 3: Ask Sightloom */}
                     <div
                         onClick={onNavigateAskSightloom}
-                        className="group rounded-2xl border border-neutral-200/80 dark:border-[#20232A]/70 bg-white dark:bg-[#0D0F13] p-4 sm:p-5 shadow-xs hover:border-sky-500/40 transition-all cursor-pointer"
+                        className="group relative overflow-hidden rounded-2xl border border-neutral-200/60 dark:border-white/[0.045] bg-white/55 dark:bg-[#050609]/85 dark:bg-gradient-to-br dark:from-white/[0.02] dark:via-transparent dark:to-transparent backdrop-blur-2xl p-4 sm:p-5 hover:border-sky-500/35 hover:-translate-y-0.5 hover:shadow-[0_14px_34px_-12px_rgba(14,165,233,0.34)] transition-all duration-250 cursor-pointer"
                     >
+                        <div aria-hidden="true" className="pointer-events-none absolute -top-10 -right-10 h-24 w-24 rounded-full bg-sky-500/0 group-hover:bg-sky-500/15 blur-2xl transition-colors duration-300" />
                         <div className="flex items-center justify-between mb-3">
                             <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-sky-500/10 text-sky-600 dark:text-sky-400 border border-sky-500/20 group-hover:scale-105 transition-transform">
                                 <MessageSquareCode className="w-4 h-4" />
@@ -1044,7 +1094,7 @@ export default function WorkspaceOverview({
                         <h3 className="text-xs sm:text-sm font-bold text-neutral-900 dark:text-[#F7F8FA] group-hover:text-sky-600 dark:group-hover:text-sky-400 transition-colors font-display heading-depth">
                             Ask Sightloom
                         </h3>
-                        <p className="mt-1 text-[11px] sm:text-xs text-neutral-500 dark:text-[#A7ADB8] line-clamp-2 font-sans">
+                        <p className="mt-1 text-[11px] sm:text-xs text-neutral-500 dark:text-[#9CA3AF] line-clamp-2 font-sans">
                             Ask natural language questions about your data
                         </p>
                     </div>
@@ -1052,18 +1102,19 @@ export default function WorkspaceOverview({
                     {/* Action 4: Build Prediction */}
                     <div
                         onClick={onNavigatePredictions}
-                        className="group rounded-2xl border border-neutral-200/80 dark:border-[#20232A]/70 bg-white dark:bg-[#0D0F13] p-4 sm:p-5 shadow-xs hover:border-blue-500/40 transition-all cursor-pointer"
+                        className="group relative overflow-hidden rounded-2xl border border-neutral-200/60 dark:border-white/[0.045] bg-white/55 dark:bg-[#050609]/85 dark:bg-gradient-to-br dark:from-white/[0.02] dark:via-transparent dark:to-transparent backdrop-blur-2xl p-4 sm:p-5 hover:border-violet-500/35 hover:-translate-y-0.5 hover:shadow-[0_14px_34px_-12px_rgba(139,92,246,0.34)] transition-all duration-250 cursor-pointer"
                     >
+                        <div aria-hidden="true" className="pointer-events-none absolute -top-10 -right-10 h-24 w-24 rounded-full bg-violet-500/0 group-hover:bg-violet-500/15 blur-2xl transition-colors duration-300" />
                         <div className="flex items-center justify-between mb-3">
-                            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20 group-hover:scale-105 transition-transform">
+                            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-violet-500/10 text-violet-600 dark:text-violet-400 border border-violet-500/20 group-hover:scale-105 transition-transform">
                                 <BrainCircuit className="w-4 h-4" />
                             </div>
-                            <ArrowUpRight className="w-4 h-4 text-neutral-400 dark:text-[#777F8C] group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors" />
+                            <ArrowUpRight className="w-4 h-4 text-neutral-400 dark:text-[#777F8C] group-hover:text-violet-600 dark:group-hover:text-violet-400 transition-colors" />
                         </div>
-                        <h3 className="text-xs sm:text-sm font-bold text-neutral-900 dark:text-[#F7F8FA] group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors font-display heading-depth">
+                        <h3 className="text-xs sm:text-sm font-bold text-neutral-900 dark:text-[#F7F8FA] group-hover:text-violet-600 dark:group-hover:text-violet-400 transition-colors font-display heading-depth">
                             Build Prediction
                         </h3>
-                        <p className="mt-1 text-[11px] sm:text-xs text-neutral-500 dark:text-[#A7ADB8] line-clamp-2 font-sans">
+                        <p className="mt-1 text-[11px] sm:text-xs text-neutral-500 dark:text-[#9CA3AF] line-clamp-2 font-sans">
                             Automated regression, classification & forecasting
                         </p>
                     </div>
@@ -1071,18 +1122,22 @@ export default function WorkspaceOverview({
             </div>
 
             {/* ----------------------------------------------------------------- */}
-            {/* 6. MAIN TWO-COLUMN LAYOUT (Equal-Height Aligned Cards)            */}
+            {/* 6. MAIN TWO-COLUMN LAYOUT (Blended obsidian frosted panels)       */}
             {/* ----------------------------------------------------------------- */}
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 sm:gap-5 items-stretch">
                 {/* Left Column (8 cols): Recent Datasets */}
                 <div
                     data-testid="recent-datasets-card"
-                    className="lg:col-span-8 h-full flex flex-col rounded-3xl border border-neutral-200/80 dark:border-[#20232A]/70 bg-white dark:bg-[#0D0F13] p-5 sm:p-6 shadow-xs"
+                    className="lg:col-span-8 h-full flex flex-col relative overflow-hidden rounded-3xl border border-neutral-200/65 dark:border-white/[0.075] bg-white/60 dark:bg-[#05070B]/78 dark:bg-gradient-to-br dark:from-sky-500/[0.035] dark:via-transparent dark:to-indigo-500/[0.03] backdrop-blur-2xl p-5 sm:p-6 shadow-[0_8px_32px_rgba(15,23,42,0.04)] dark:shadow-[0_22px_54px_rgba(0,0,0,0.65)]"
                 >
+                    <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-x-10 top-0 h-px bg-gradient-to-r from-transparent via-white/70 dark:via-white/20 to-transparent"
+                    />
                     {/* Header */}
                     <div
                         data-testid="recent-datasets-header"
-                        className="shrink-0 min-h-[44px] flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3.5 border-b border-neutral-100 dark:border-[#20232A]"
+                        className="shrink-0 min-h-[44px] flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3.5 border-b border-neutral-200/60 dark:border-white/[0.05]"
                     >
                         <div className="flex items-center gap-2.5">
                             <h2 className="text-sm sm:text-base font-bold text-neutral-900 dark:text-[#F7F8FA] font-display heading-depth">
@@ -1145,23 +1200,33 @@ export default function WorkspaceOverview({
                                     return (
                                         <div
                                             key={ds.id}
-                                            className="py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 group hover:bg-neutral-50/60 dark:hover:bg-white/[0.02] px-2 -mx-2 rounded-xl transition-colors"
+                                            role="button"
+                                            tabIndex={0}
+                                            onClick={() => onOpenDataset(ds.id)}
+                                            onKeyDown={(e) => {
+                                                if (e.key === "Enter" || e.key === " ") {
+                                                    e.preventDefault();
+                                                    onOpenDataset(ds.id);
+                                                }
+                                            }}
+                                            aria-label={`Inspect dataset ${ds.original_filename || ds.name}`}
+                                            className="py-3.5 flex items-center justify-between gap-3 group hover:bg-sky-500/[0.06] dark:hover:bg-white/[0.035] active:bg-sky-500/[0.09] px-2.5 -mx-2.5 rounded-xl transition-all duration-200 cursor-pointer focus:outline-none focus-visible:bg-sky-500/[0.08]"
                                         >
                                             {/* Left info: Icon, Name & Meta */}
                                             <div className="flex items-center gap-3 min-w-0">
-                                                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20">
-                                                    <FileSpreadsheet className="w-4 h-4 text-blue-600 dark:text-blue-400" />
+                                                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-xl bg-blue-500/10 text-blue-600 dark:text-sky-400 border border-blue-500/20 group-hover:border-sky-400/40 group-hover:bg-sky-500/15 transition-colors">
+                                                    <FileSpreadsheet className="w-4 h-4 text-blue-600 dark:text-sky-400" />
                                                 </div>
 
                                                 <div className="min-w-0">
                                                     <div className="flex items-center gap-2">
                                                         <h3
-                                                            className="text-xs sm:text-sm font-semibold text-neutral-900 dark:text-[#F7F8FA] truncate max-w-xs sm:max-w-md group-hover:text-blue-600 dark:group-hover:text-blue-400 transition-colors font-display"
+                                                            className="text-xs sm:text-sm font-semibold text-neutral-900 dark:text-[#F7F8FA] truncate max-w-xs sm:max-w-md group-hover:text-blue-600 dark:group-hover:text-sky-300 transition-colors font-display"
                                                             title={ds.original_filename || ds.name}
                                                         >
                                                             {ds.original_filename || ds.name}
                                                         </h3>
-                                                        <span className="px-1.5 py-0.5 rounded text-[10px] font-mono font-medium uppercase bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20 shrink-0">
+                                                        <span className="px-1.5 py-0.5 rounded text-[10px] font-mono font-medium uppercase bg-blue-500/10 text-blue-600 dark:text-sky-400 border border-blue-500/20 shrink-0">
                                                             {badge}
                                                         </span>
                                                     </div>
@@ -1183,17 +1248,8 @@ export default function WorkspaceOverview({
                                                 </div>
                                             </div>
 
-                                            {/* Right: Explicit Open Action */}
-                                            <div className="shrink-0 flex items-center gap-2 sm:self-center">
-                                                <button
-                                                    type="button"
-                                                    onClick={() => onOpenDataset(ds.id)}
-                                                    className="inline-flex items-center gap-1.5 rounded-xl border border-neutral-200 dark:border-[#20232A] bg-white dark:bg-[#11141A] hover:bg-blue-600 hover:text-white dark:hover:bg-blue-600 dark:hover:text-white px-3 py-1.5 text-xs font-semibold text-neutral-800 dark:text-[#F7F8FA] shadow-xs transition-all cursor-pointer"
-                                                >
-                                                    <span>Open</span>
-                                                    <ChevronRight className="w-3.5 h-3.5" />
-                                                </button>
-                                            </div>
+                                            {/* Subtle navigation chevron */}
+                                            <ChevronRight className="w-4 h-4 shrink-0 text-neutral-400 dark:text-[#64748B] group-hover:text-sky-500 dark:group-hover:text-sky-400 group-hover:translate-x-0.5 transition-all" />
                                         </div>
                                     );
                                 })
@@ -1220,12 +1276,16 @@ export default function WorkspaceOverview({
                 {/* Right Column (4 cols): Recent Activity */}
                 <div
                     data-testid="recent-activity-card"
-                    className="lg:col-span-4 h-full flex flex-col rounded-3xl border border-neutral-200/80 dark:border-[#20232A]/70 bg-white dark:bg-[#0D0F13] p-5 sm:p-6 shadow-xs"
+                    className="lg:col-span-4 h-full flex flex-col relative overflow-hidden rounded-3xl border border-neutral-200/65 dark:border-white/[0.075] bg-white/60 dark:bg-[#05070B]/78 dark:bg-gradient-to-br dark:from-indigo-500/[0.035] dark:via-transparent dark:to-emerald-500/[0.025] backdrop-blur-2xl p-5 sm:p-6 shadow-[0_8px_32px_rgba(15,23,42,0.04)] dark:shadow-[0_22px_54px_rgba(0,0,0,0.65)]"
                 >
+                    <span
+                        aria-hidden="true"
+                        className="pointer-events-none absolute inset-x-10 top-0 h-px bg-gradient-to-r from-transparent via-white/70 dark:via-white/20 to-transparent"
+                    />
                     {/* Header */}
                     <div
                         data-testid="recent-activity-header"
-                        className="shrink-0 min-h-[44px] flex items-center justify-between pb-3.5 border-b border-neutral-100 dark:border-[#20232A]"
+                        className="shrink-0 min-h-[44px] flex items-center justify-between pb-3.5 border-b border-neutral-200/60 dark:border-white/[0.05]"
                     >
                         <div className="flex items-center gap-2">
                             <Clock className="w-4 h-4 text-blue-600 dark:text-blue-400" />

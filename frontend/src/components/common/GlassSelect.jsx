@@ -193,7 +193,7 @@ export default function GlassSelect({
                 aria-expanded={open}
                 data-testid={dataTestId}
                 onClick={toggleOpen}
-                className={`inline-flex items-center justify-between gap-2 text-left rounded-xl border border-neutral-200 dark:border-white/[0.10] bg-white dark:bg-[#0D0F13] hover:border-neutral-300 dark:hover:border-white/[0.20] px-2.5 py-1.5 text-xs font-medium text-neutral-900 dark:text-[#E5E7EB] transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed !outline-none focus:!outline-none focus-visible:!outline-none focus:border-sky-500/60 shadow-xs ${className}`}
+                className={`inline-flex items-center justify-between gap-2 text-left rounded-xl border border-neutral-200 dark:border-white/[0.11] bg-white dark:bg-[#090B10]/85 hover:border-neutral-300 dark:hover:border-white/[0.22] px-2.5 py-1.5 text-xs font-medium text-neutral-900 dark:text-[#E5E7EB] transition cursor-pointer disabled:opacity-45 disabled:cursor-not-allowed !outline-none focus:!outline-none focus-visible:!outline-none focus:border-sky-500/60 shadow-xs ${className}`}
             >
                 <span className={`truncate flex-1 min-w-0 ${!selectedOption ? "text-neutral-400 dark:text-neutral-500" : ""}`}>
                     {displayLabel}
@@ -220,7 +220,7 @@ export default function GlassSelect({
                             maxWidth: "min(380px, calc(100vw - 24px))",
                             maxHeight: `${coords.maxHeight}px`
                         }}
-                        className={`z-[120] overflow-y-auto rounded-2xl border border-white/60 dark:border-white/[0.14] bg-white/85 dark:bg-[#131720]/82 backdrop-blur-2xl backdrop-saturate-150 p-1.5 shadow-[0_24px_60px_-14px_rgba(0,0,0,0.65),inset_0_1px_0_rgba(255,255,255,0.18)] animate-fadeIn ${menuClassName}`}
+                        className={`z-[10050] overflow-y-auto rounded-2xl border border-white/60 dark:border-white/[0.14] bg-white/92 dark:bg-[#07090D]/92 backdrop-blur-2xl backdrop-saturate-150 p-1.5 shadow-[0_24px_60px_-14px_rgba(0,0,0,0.8),inset_0_1px_0_rgba(255,255,255,0.12)] animate-fadeIn ${menuClassName}`}
                     >
                         {parsedOptions.length === 0 ? (
                             <div className="px-3 py-2 text-xs text-neutral-400 dark:text-[#777F8C]">

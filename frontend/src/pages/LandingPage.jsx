@@ -72,10 +72,58 @@ export default function LandingPage() {
         <div
             id="landing-scroll-container"
             ref={containerRef}
-            className="h-full h-screen h-[100dvh] w-full overflow-y-auto overflow-x-hidden [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden scroll-smooth overscroll-contain bg-white dark:bg-[#09090B] text-neutral-900 dark:text-[#F5F5F5] font-sans antialiased transition-colors duration-300 selection:bg-indigo-500/20 selection:text-indigo-900 dark:selection:text-indigo-100"
+            className="relative h-full h-screen h-[100dvh] w-full overflow-y-auto overflow-x-hidden [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden overscroll-contain bg-[#F6F8FC] dark:bg-[#030508] text-neutral-900 dark:text-[#F5F5F5] font-sans antialiased transition-colors duration-200 selection:bg-sky-500/20 selection:text-sky-950 dark:selection:text-sky-100"
         >
+            {/* GPU-Composited Moving Multi-Layer Ambient Mix Spanning Full Page Depth (Zero sharp boxes or blur filters) */}
+            <div
+                className="fixed inset-0 pointer-events-none overflow-hidden z-0 select-none"
+                aria-hidden="true"
+                style={{ contain: "strict" }}
+            >
+                {/* Moving Aurora Mesh A: Mint / Teal / Palette Accent */}
+                <div
+                    className="absolute -top-[20%] -left-[12%] w-[95vw] max-w-[1250px] h-[720px] obsidian-mesh-a"
+                    style={{
+                        background:
+                            "radial-gradient(ellipse 56% 52% at 45% 48%, color-mix(in srgb, var(--accent) 24%, transparent) 0%, rgba(20, 184, 166, 0.15) 36%, rgba(56, 189, 248, 0.06) 60%, transparent 74%)"
+                    }}
+                />
+
+                {/* Moving Aurora Mesh B: Indigo / Violet / Warm Coral Counter-Current */}
+                <div
+                    className="absolute top-[14%] -right-[14%] w-[90vw] max-w-[1180px] h-[720px] obsidian-mesh-b"
+                    style={{
+                        background:
+                            "radial-gradient(ellipse 56% 52% at 54% 48%, rgba(139, 92, 246, 0.22) 0%, rgba(59, 130, 246, 0.12) 38%, rgba(244, 114, 182, 0.07) 60%, transparent 76%)"
+                    }}
+                />
+
+                {/* Mid-Scroll Ambient Sweep (Energizes #capabilities, #how-it-works, #preview) */}
+                <div
+                    className="absolute top-[44%] -left-[10%] w-[92vw] max-w-[1200px] h-[680px] obsidian-mesh-b"
+                    style={{
+                        background:
+                            "radial-gradient(ellipse 58% 52% at 46% 50%, rgba(56, 189, 248, 0.16) 0%, rgba(99, 102, 241, 0.11) 42%, rgba(16, 185, 129, 0.05) 62%, transparent 76%)"
+                    }}
+                />
+
+                {/* Lower Moving Emerald / Violet Sanctuary Bloom */}
+                <div
+                    className="absolute -bottom-[20%] right-[6%] w-[90vw] max-w-[1180px] h-[660px] obsidian-mesh-a"
+                    style={{
+                        background:
+                            "radial-gradient(ellipse 60% 52% at 52% 52%, rgba(16, 185, 129, 0.18) 0%, rgba(139, 92, 246, 0.11) 44%, transparent 76%)"
+                    }}
+                />
+
+                {/* Subtle Edge Vignette for Obsidian/Pearl Depth */}
+                <div
+                    className="absolute inset-0 dark:bg-[radial-gradient(ellipse_92%_80%_at_50%_24%,transparent_46%,rgba(2,4,8,0.62)_100%)] bg-[radial-gradient(ellipse_92%_80%_at_50%_24%,transparent_54%,rgba(236,242,252,0.62)_100%)]"
+                />
+            </div>
+
             {/* Top Anchor Marker */}
-            <div id="top" className="h-0 w-0" />
+            <div id="top" className="h-0 w-0 relative z-10" />
 
             {/* Sticky Minimal Navbar */}
             <LandingNavbar
@@ -83,9 +131,9 @@ export default function LandingPage() {
                 onScrollToSection={scrollToSection}
             />
 
-            {/* Main Landing Sections Flow */}
-            <main className="w-full overflow-x-hidden">
-                {/* 1. Cinematic Hero Section with Continuous Data Stream Visual */}
+            {/* Main Landing Sections Flow (overflow-x-clip preserves vertical bleed behind sticky navbar) */}
+            <main className="relative z-10 w-full overflow-x-clip">
+                {/* 1. Cinematic Hero Section with Unboxed Editorial Slot Marquee & Continuous Data Stream */}
                 <LandingHero
                     onDiscoverClick={() => scrollToSection("product")}
                 />

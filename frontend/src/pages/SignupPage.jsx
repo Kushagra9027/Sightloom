@@ -92,19 +92,19 @@ export default function SignupPage() {
         <AuthLayout>
             <div className="flex flex-col">
                 {/* Brand Logo */}
-                <header className="mb-8 auth-stagger-1">
+                <header className="mb-4 sm:mb-5 auth-stagger-1">
                     <SightloomLogo />
                 </header>
 
                 {/* Main Heading & Subtitle */}
-                <section aria-labelledby="signup-heading" className="mb-6 auth-stagger-1">
+                <section aria-labelledby="signup-heading" className="mb-3.5 sm:mb-4 auth-stagger-1">
                     <h1
                         id="signup-heading"
                         className="text-2xl sm:text-3xl font-bold tracking-tight text-neutral-950 dark:text-white"
                     >
                         Create your account
                     </h1>
-                    <p className="mt-2 text-xs sm:text-sm font-medium text-neutral-600 dark:text-neutral-400">
+                    <p className="mt-1 text-xs sm:text-sm font-medium text-neutral-600 dark:text-neutral-400">
                         Start making smarter decisions with Sightloom.
                     </p>
                 </section>
@@ -115,18 +115,19 @@ export default function SignupPage() {
                 </div>
 
                 {/* Subtle Divider */}
-                <div className="relative my-6 flex items-center justify-center auth-stagger-2">
-                    <div className="w-full border-t border-neutral-300/80 dark:border-neutral-800" />
-                    <span className="absolute bg-white dark:bg-[#0B0C0E] px-3 text-[10px] sm:text-xs font-semibold tracking-wider uppercase text-neutral-500 dark:text-neutral-500">
+                <div className="my-3.5 sm:my-4 flex items-center gap-3 auth-stagger-2">
+                    <div className="flex-1 border-t border-neutral-300/80 dark:border-white/[0.10]" />
+                    <span className="text-[10px] sm:text-xs font-semibold tracking-wider uppercase text-neutral-500 dark:text-neutral-400 whitespace-nowrap">
                         Or register with email
                     </span>
+                    <div className="flex-1 border-t border-neutral-300/80 dark:border-white/[0.10]" />
                 </div>
 
                 {/* Error Banner */}
                 {errorMessage && (
                     <div
                         role="alert"
-                        className="mb-5 flex items-start gap-2.5 rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/40 p-3 text-xs text-rose-700 dark:text-rose-300"
+                        className="mb-3.5 flex items-start gap-2.5 rounded-xl border border-rose-200 dark:border-rose-900/60 bg-rose-50 dark:bg-rose-950/40 p-2.5 text-xs text-rose-700 dark:text-rose-300"
                     >
                         <AlertCircle className="w-4 h-4 flex-shrink-0 mt-0.5" />
                         <span>{errorMessage}</span>
@@ -134,7 +135,7 @@ export default function SignupPage() {
                 )}
 
                 {/* Registration Form */}
-                <form onSubmit={handleSubmit} className="space-y-4 auth-stagger-3">
+                <form onSubmit={handleSubmit} className="space-y-2.5 sm:space-y-3 auth-stagger-3">
                     <AuthInput
                         id="name"
                         label="Full name"
@@ -144,6 +145,7 @@ export default function SignupPage() {
                         placeholder="Alex Morgan"
                         icon={User}
                         required
+                        compact
                         autoComplete="name"
                         disabled={isLoading}
                     />
@@ -157,6 +159,7 @@ export default function SignupPage() {
                         placeholder="you@example.com"
                         icon={Mail}
                         required
+                        compact
                         autoComplete="email"
                         disabled={isLoading}
                     />
@@ -171,13 +174,14 @@ export default function SignupPage() {
                             placeholder="Create a strong password"
                             icon={Lock}
                             required
+                            compact
                             autoComplete="new-password"
                             disabled={isLoading}
                         />
 
                         {/* Password Strength Indicator */}
                         {password && (
-                            <div className="mt-2 space-y-1.5">
+                            <div className="mt-1.5 space-y-1">
                                 <div className="flex items-center justify-between text-[11px]">
                                     <span className="text-neutral-600 dark:text-neutral-400 font-medium">Strength:</span>
                                     <span className="font-semibold text-neutral-800 dark:text-neutral-200">
@@ -203,20 +207,21 @@ export default function SignupPage() {
                         placeholder="Confirm your password"
                         icon={Lock}
                         required
+                        compact
                         autoComplete="new-password"
                         disabled={isLoading}
                     />
 
                     {/* Terms Checkbox */}
-                    <div className="pt-1 select-none">
-                        <label className="flex items-start gap-2.5 cursor-pointer">
+                    <div className="pt-0.5 select-none">
+                        <label className="flex items-center gap-2.5 cursor-pointer">
                             <input
                                 type="checkbox"
                                 checked={agreeTerms}
                                 onChange={(e) => setAgreeTerms(e.target.checked)}
-                                className="w-4 h-4 mt-0.5 rounded border-neutral-300 dark:border-neutral-700 text-neutral-900 dark:text-white focus:ring-0 cursor-pointer accent-neutral-950 dark:accent-white"
+                                className="w-4 h-4 rounded border-neutral-300 dark:border-neutral-700 text-neutral-900 dark:text-white focus:ring-0 cursor-pointer accent-neutral-950 dark:accent-white"
                             />
-                            <span className="text-xs text-neutral-700 dark:text-neutral-300 leading-relaxed font-medium">
+                            <span className="text-xs text-neutral-700 dark:text-neutral-300 leading-snug font-medium">
                                 I agree to the{" "}
                                 <span className="text-neutral-950 dark:text-white font-semibold hover:underline">
                                     Terms of Service
@@ -231,11 +236,11 @@ export default function SignupPage() {
                     </div>
 
                     {/* Primary Submit Button */}
-                    <div className="pt-2">
+                    <div className="pt-1">
                         <button
                             type="submit"
                             disabled={isLoading}
-                            className="w-full min-h-[44px] sm:min-h-[48px] rounded-xl bg-neutral-950 dark:bg-white text-white dark:text-neutral-950 py-3 px-4 text-xs sm:text-sm font-semibold hover:bg-neutral-800 dark:hover:bg-neutral-100 active:scale-[0.99] transition-all duration-150 flex items-center justify-center gap-2 shadow-md shadow-neutral-950/15 dark:shadow-none cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
+                            className="w-full min-h-[42px] sm:min-h-[44px] rounded-xl bg-neutral-950 dark:bg-white text-white dark:text-neutral-950 py-2.5 px-4 text-xs sm:text-sm font-semibold hover:bg-neutral-800 dark:hover:bg-neutral-100 active:scale-[0.99] transition-all duration-150 flex items-center justify-center gap-2 shadow-md shadow-neutral-950/15 dark:shadow-none cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed"
                         >
                             {isLoading ? (
                                 <>
@@ -253,7 +258,7 @@ export default function SignupPage() {
                 </form>
 
                 {/* Footer Switch to Sign In */}
-                <div className="mt-8 text-center text-xs text-neutral-600 dark:text-neutral-400 font-medium auth-stagger-4">
+                <div className="mt-4 sm:mt-5 text-center text-xs text-neutral-600 dark:text-neutral-400 font-medium auth-stagger-4">
                     <span>Already have an account? </span>
                     <Link
                         to="/login"

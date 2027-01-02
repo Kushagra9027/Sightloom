@@ -66,3 +66,18 @@ class User(Base):
     def has_custom_avatar(self) -> bool:
         prefs = self._parsed_preferences()
         return bool(prefs.get("avatarDataUrl"))
+
+    @property
+    def onboarding_completed(self) -> bool:
+        prefs = self._parsed_preferences()
+        return bool(prefs.get("onboarding_completed", False))
+
+    @property
+    def profile_meta(self) -> dict:
+        prefs = self._parsed_preferences()
+        return {
+            "username": prefs.get("username") or "",
+            "date_of_birth": prefs.get("date_of_birth") or "",
+            "role": prefs.get("role") or "",
+            "topics": prefs.get("topics") if isinstance(prefs.get("topics"), list) else [],
+        }

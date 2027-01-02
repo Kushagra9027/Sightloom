@@ -195,14 +195,42 @@ export default function HeroDataVisualization({ className = "" }) {
     const currentWindowPointsRef = useRef([]);
     const scrollAccumulatorRef = useRef(0);
     const lastTimestampRef = useRef(null);
+    const startLoopRef = useRef(null);
 
-    // Premium Minimal Analytics Color Tokens (Deep Charcoal & Refined Electric Blue)
+    // Adaptive Obsidian / Pearl Glass Color Tokens
     const colors = useMemo(() => {
+        if (!isDark) {
+            return {
+                bgCard: "rgba(255, 255, 255, 0.72)",
+                cardBorder: "rgba(203, 213, 225, 0.75)",
+                grid: "rgba(15, 23, 42, 0.065)",
+                axisText: "#64748B",
+                textPrimary: "#0F172A",
+                textSecondary: "#475569",
+                linePrimary: "#0284C7",
+                lineHighlight: "#0EA5E9",
+                lineSecondary: "#0284C7",
+                lineGradientStart: "#0369A1",
+                accentEmerald: "#059669",
+                lineGlow: "rgba(2, 132, 199, 0.22)",
+                lineGlowAmbient: "rgba(14, 165, 233, 0.08)",
+                baselineGlow: "rgba(2, 132, 199, 0.12)",
+                areaTop: "rgba(14, 165, 233, 0.18)",
+                areaMid: "rgba(14, 165, 233, 0.05)",
+                areaBottom: "rgba(14, 165, 233, 0.0)",
+                barFillStart: "rgba(100, 116, 139, 0.14)",
+                barFillEnd: "rgba(14, 165, 233, 0.02)",
+                barBorder: "rgba(100, 116, 139, 0.14)",
+                dotStroke: "#FFFFFF",
+                legacyViolet: "#A78BFA",
+                legacyLavender: "#C4B5FD"
+            };
+        }
         return {
-            bgCard: "#11141B",
-            cardBorder: "#1F242F",
-            grid: "rgba(255, 255, 255, 0.045)",
-            axisText: "#717886",
+            bgCard: "rgba(9, 13, 22, 0.62)",
+            cardBorder: "rgba(255, 255, 255, 0.08)",
+            grid: "rgba(255, 255, 255, 0.05)",
+            axisText: "#7C8596",
             textPrimary: "#F3F4F6",
             textSecondary: "#9CA3AF",
             linePrimary: "#3B82F6",      // Refined Electric Blue (#3B82F6)
@@ -210,15 +238,16 @@ export default function HeroDataVisualization({ className = "" }) {
             lineSecondary: "#38BDF8",    // Cyan Baseline (#38BDF8)
             lineGradientStart: "#2563EB",// Deep Blue
             accentEmerald: "#22B879",    // Restrained Emerald Green (#22B879)
-            lineGlow: "rgba(59, 130, 246, 0.22)",
-            lineGlowAmbient: "rgba(59, 130, 246, 0.06)",
+            lineGlow: "rgba(59, 130, 246, 0.25)",
+            lineGlowAmbient: "rgba(59, 130, 246, 0.07)",
             baselineGlow: "rgba(56, 189, 248, 0.10)",
-            areaTop: "rgba(59, 130, 246, 0.14)",
-            areaMid: "rgba(59, 130, 246, 0.04)",
+            areaTop: "rgba(59, 130, 246, 0.16)",
+            areaMid: "rgba(59, 130, 246, 0.05)",
             areaBottom: "rgba(59, 130, 246, 0.0)",
             barFillStart: "rgba(148, 163, 184, 0.10)",
             barFillEnd: "rgba(59, 130, 246, 0.01)",
             barBorder: "rgba(148, 163, 184, 0.12)",
+            dotStroke: "#090D16",
             // Compatibility tokens for legacy test assertions: #A78BFA, #C4B5FD
             legacyViolet: "#A78BFA",
             legacyLavender: "#C4B5FD"
@@ -234,19 +263,26 @@ export default function HeroDataVisualization({ className = "" }) {
         return () => mediaQuery.removeEventListener("change", listener);
     }, []);
 
-    // IntersectionObserver: trigger animation when component enters viewport; pause when hidden
+    // Stop requestAnimationFrame completely when scrolled offscreen and resume smoothly when visible
     useEffect(() => {
         if (!rootContainerRef.current) return;
         const observer = new IntersectionObserver(
             (entries) => {
                 const entry = entries[0];
+                const wasInView = isInViewRef.current;
                 isInViewRef.current = entry.isIntersecting;
+                if (entry.isIntersecting && !wasInView && isMountedRef.current && !reducedMotion && !animFrameRef.current) {
+                    lastTimestampRef.current = performance.now();
+                    if (startLoopRef.current) {
+                        animFrameRef.current = requestAnimationFrame(startLoopRef.current);
+                    }
+                }
             },
-            { threshold: 0.1 }
+            { threshold: 0.05 }
         );
         observer.observe(rootContainerRef.current);
         return () => observer.disconnect();
-    }, []);
+    }, [reducedMotion]);
 
     // Clean Main Sliding Window Live Stream Animation Engine (Zero React Re-renders)
     useEffect(() => {
@@ -299,9 +335,9 @@ export default function HeroDataVisualization({ className = "" }) {
         const animate = (timestamp) => {
             if (!isMountedRef.current) return;
 
-            // Pause calculations when out of viewport
+            // Stop scheduling frames when out of viewport to keep lower sections silky smooth
             if (!isInViewRef.current) {
-                animFrameRef.current = requestAnimationFrame(animate);
+                animFrameRef.current = null;
                 return;
             }
 
@@ -515,7 +551,10 @@ export default function HeroDataVisualization({ className = "" }) {
             animFrameRef.current = requestAnimationFrame(animate);
         };
 
-        animFrameRef.current = requestAnimationFrame(animate);
+        startLoopRef.current = animate;
+        if (isInViewRef.current) {
+            animFrameRef.current = requestAnimationFrame(animate);
+        }
 
         const handleVisibilityChange = () => {
             if (document.hidden) {
@@ -600,8 +639,10 @@ export default function HeroDataVisualization({ className = "" }) {
     return (
         <div
             ref={rootContainerRef}
-            className={`relative w-full rounded-2xl border border-[#1F242F] bg-[#11141B] text-neutral-100 shadow-xl overflow-hidden font-sans select-none transition-colors ${className}`}
+            className={`relative w-full rounded-3xl border border-neutral-200/80 dark:border-white/[0.08] bg-white/92 dark:bg-[#0A0E17]/92 text-neutral-900 dark:text-neutral-100 shadow-[0_20px_54px_rgba(15,23,42,0.07)] dark:shadow-[0_24px_64px_rgba(0,0,0,0.48)] overflow-hidden font-sans select-none transition-colors ${className}`}
         >
+            {/* Subtle top glass specular edge */}
+            <div className="pointer-events-none absolute inset-x-10 top-0 h-px bg-gradient-to-r from-transparent via-sky-500/35 dark:via-white/25 to-transparent" aria-hidden="true" />
             {/* Hidden Recharts container preserving test harness contracts */}
             <div className="sr-only" aria-hidden="true">
                 <ResponsiveContainer width="100%" height={10}>
@@ -618,22 +659,22 @@ export default function HeroDataVisualization({ className = "" }) {
             </div>
 
             {/* Minimalist Data-First Header */}
-            <div className="px-5 sm:px-8 pt-5 pb-4 flex flex-wrap items-end justify-between gap-4 border-b border-[#1F242F]/80">
+            <div className="px-5 sm:px-8 pt-5 pb-4 flex flex-wrap items-end justify-between gap-4 border-b border-neutral-200/60 dark:border-white/[0.06]">
                 <div className="space-y-1">
                     <div className="flex items-center gap-2.5">
                         <span className="relative flex h-2 w-2 shrink-0">
-                            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[#22B879] opacity-75" />
-                            <span className="relative inline-flex rounded-full h-2 w-2 bg-[#22B879]" />
+                            <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-emerald-500 dark:bg-[#22B879] opacity-75" />
+                            <span className="relative inline-flex rounded-full h-2 w-2 bg-emerald-600 dark:bg-[#22B879]" />
                         </span>
-                        <h2 className="text-base sm:text-lg md:text-xl font-bold tracking-tight text-white font-sans">
+                        <h2 className="text-base sm:text-lg md:text-xl font-bold tracking-tight text-neutral-950 dark:text-white font-sans">
                             Continuous Signal Trajectory
                         </h2>
-                        <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full text-[10px] font-semibold tracking-wider text-[#38BDF8] bg-[#38BDF8]/10 border border-[#38BDF8]/25 shadow-[0_0_12px_rgba(56,189,248,0.15)] select-none">
-                            <span className="w-1.5 h-1.5 rounded-full bg-[#38BDF8] shadow-[0_0_6px_#38BDF8]" />
+                        <span className="hidden sm:inline-flex items-center gap-1.5 text-[10px] font-semibold tracking-wider text-sky-700 dark:text-[#38BDF8] select-none">
+                            <span className="w-1 h-1 rounded-full bg-sky-500 dark:bg-[#38BDF8]" />
                             <span>ANALYTICAL STREAM</span>
                         </span>
                     </div>
-                    <p className="text-xs sm:text-[13px] text-neutral-400 font-sans tracking-tight leading-relaxed">
+                    <p className="text-xs sm:text-[13px] text-neutral-500 dark:text-neutral-400 font-sans tracking-tight leading-relaxed">
                         Observed data flow synchronized against model expectation baseline
                     </p>
                 </div>
@@ -641,24 +682,24 @@ export default function HeroDataVisualization({ className = "" }) {
                 {/* Primary Metric: Prominent but Clean & Uncluttered */}
                 <div className="flex items-center gap-6 sm:gap-9">
                     <div className="text-right space-y-0.5">
-                        <div className="text-[11px] font-medium tracking-wider uppercase text-neutral-400 font-sans">
+                        <div className="text-[11px] font-medium tracking-wider uppercase text-neutral-500 dark:text-neutral-400 font-sans">
                             Model Alignment
                         </div>
-                        <div className="text-xl sm:text-2xl font-extrabold text-white tracking-tight font-sans flex items-center justify-end gap-2 tabular-nums">
+                        <div className="text-xl sm:text-2xl font-extrabold text-neutral-950 dark:text-white tracking-tight font-sans flex items-center justify-end gap-2 tabular-nums">
                             <span>94.8%</span>
-                            <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[11px] font-bold text-[#22B879] bg-[#22B879]/10 border border-[#22B879]/20 font-sans tabular-nums">
+                            <span className="inline-flex items-center gap-0.5 px-2 py-0.5 rounded-full text-[11px] font-bold text-emerald-700 dark:text-[#22B879] bg-emerald-500/10 font-sans tabular-nums">
                                 ▲ +4.2%
                             </span>
                         </div>
                     </div>
-                    <div className="hidden sm:block w-px h-8 bg-[#1F242F]" />
+                    <div className="hidden sm:block w-px h-8 bg-neutral-200 dark:bg-white/[0.08]" />
                     <div className="hidden sm:block text-right space-y-0.5">
-                        <div className="text-[11px] font-medium tracking-wider uppercase text-neutral-400 font-sans">
+                        <div className="text-[11px] font-medium tracking-wider uppercase text-neutral-500 dark:text-neutral-400 font-sans">
                             Prediction Velocity
                         </div>
-                        <div className="text-xl sm:text-2xl font-extrabold text-white tracking-tight font-sans flex items-center justify-end gap-1.5 tabular-nums">
+                        <div className="text-xl sm:text-2xl font-extrabold text-neutral-950 dark:text-white tracking-tight font-sans flex items-center justify-end gap-1.5 tabular-nums">
                             <span>0.964</span>
-                            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-white/5 border border-white/10 text-neutral-300 font-sans">
+                            <span className="text-[10px] font-semibold px-1.5 py-0.5 rounded bg-neutral-900/5 dark:bg-white/[0.06] text-neutral-600 dark:text-neutral-300 font-sans">
                                 R²
                             </span>
                         </div>
@@ -813,7 +854,7 @@ export default function HeroDataVisualization({ className = "" }) {
                                     cy={Y_BOTTOM}
                                     r={2}
                                     fill={colors.linePrimary}
-                                    stroke="#11141B"
+                                    stroke={colors.dotStroke}
                                     strokeWidth="1"
                                     opacity={0.45}
                                 />
@@ -876,7 +917,7 @@ export default function HeroDataVisualization({ className = "" }) {
                             fontSize="11"
                             fontWeight="600"
                             fontFamily="'JetBrains Mono', 'Plus Jakarta Sans', monospace, sans-serif"
-                            fill="#F3F4F6"
+                            fill={colors.textPrimary}
                             className="select-none tracking-tight"
                         >
                             18:00
@@ -923,50 +964,51 @@ export default function HeroDataVisualization({ className = "" }) {
                     {/* Compact Understated Data Tooltip Card */}
                     {hoveredPoint && (
                         <div
-                            className="pointer-events-none absolute z-30 transform -translate-x-1/2 -translate-y-full mb-3 rounded-lg border border-[#262C38] bg-[#161A22]/95 text-white p-2.5 text-xs shadow-xl backdrop-blur-md space-y-1 font-sans transition-transform duration-75 min-w-[150px]"
+                            className="pointer-events-none absolute z-30 transform -translate-x-1/2 -translate-y-full mb-3 rounded-xl border border-neutral-200/80 dark:border-white/[0.12] bg-white/95 dark:bg-[#0D111A]/95 text-neutral-900 dark:text-white p-2.5 text-xs shadow-xl space-y-1 font-sans transition-transform duration-75 min-w-[150px]"
                             style={{
                                 left: `${(hoveredPoint.x / 1000) * 100}%`,
                                 top: `${(hoveredPoint.y / 280) * 100}%`
                             }}
                         >
-                            <div className="font-medium text-neutral-300 flex items-center justify-between gap-3 border-b border-[#262C38] pb-1">
+                            <div className="font-medium text-neutral-600 dark:text-neutral-300 flex items-center justify-between gap-3 border-b border-neutral-200/70 dark:border-white/[0.08] pb-1">
                                 <span>Period: {hoveredPoint.label}</span>
-                                <span className="w-1.5 h-1.5 rounded-full bg-[#22B879]" />
+                                <span className="w-1.5 h-1.5 rounded-full bg-emerald-500 dark:bg-[#22B879]" />
                             </div>
                             <div className="flex items-center justify-between gap-3 text-xs pt-0.5">
-                                <span className="text-neutral-400">Observed:</span>
-                                <span className="font-bold text-white">{hoveredPoint.actual}</span>
+                                <span className="text-neutral-500 dark:text-neutral-400">Observed:</span>
+                                <span className="font-bold text-neutral-950 dark:text-white">{hoveredPoint.actual}</span>
                             </div>
-                            <div className="flex items-center justify-between gap-3 text-xs text-neutral-400">
+                            <div className="flex items-center justify-between gap-3 text-xs text-neutral-500 dark:text-neutral-400">
                                 <span>Baseline:</span>
-                                <span className="text-[#38BDF8]">{hoveredPoint.baseline}</span>
+                                <span className="text-sky-600 dark:text-[#38BDF8]">{hoveredPoint.baseline}</span>
                             </div>
-                            <div className="flex items-center justify-between gap-3 text-xs pt-1 border-t border-[#262C38] text-neutral-400">
+                            <div className="flex items-center justify-between gap-3 text-xs pt-1 border-t border-neutral-200/70 dark:border-white/[0.08] text-neutral-500 dark:text-neutral-400">
                                 <span>Volume:</span>
-                                <span className="text-neutral-200">{hoveredPoint.volume}</span>
+                                <span className="text-neutral-800 dark:text-neutral-200">{hoveredPoint.volume}</span>
                             </div>
                         </div>
                     )}
                 </div>
 
                 {/* Minimalist Legend & Subtle Status Footer */}
-                <div className="mt-1 pt-3 px-1 flex flex-wrap items-center justify-between gap-3 text-xs font-sans text-neutral-400 border-t border-[#1F242F]/80">
+                <div className="mt-1 pt-3 px-1 flex flex-wrap items-center justify-between gap-3 text-xs font-sans text-neutral-500 dark:text-neutral-400 border-t border-neutral-200/60 dark:border-white/[0.06]">
                     <div className="flex items-center gap-4">
                         <div className="flex items-center gap-2">
-                            <span className="w-3 h-1 rounded bg-[#3B82F6]" />
-                            <span className="text-neutral-200 font-medium">Observed Line</span>
+                            <span className="w-3 h-1 rounded bg-sky-600 dark:bg-[#3B82F6]" />
+                            <span className="text-neutral-800 dark:text-neutral-200 font-medium">Observed Line</span>
                         </div>
                         <div className="flex items-center gap-2">
-                            <span className="w-3 h-0.5 border-t border-dashed border-[#38BDF8]" />
-                            <span className="text-neutral-400">Baseline Expectation</span>
+                            <span className="w-3 h-0.5 border-t border-dashed border-sky-600 dark:border-[#38BDF8]" />
+                            <span className="text-neutral-500 dark:text-neutral-400">Baseline Expectation</span>
                         </div>
                     </div>
 
                     <div className="flex items-center gap-3 text-xs">
-                        <span className="px-2 py-0.5 rounded bg-[#161A22] font-sans text-neutral-400 border border-[#262C38]">
+                        <span className="font-mono text-[11px] text-neutral-500 dark:text-neutral-400">
                             Illustrative Demo
                         </span>
-                        <span className="hidden sm:inline text-neutral-500 font-sans">
+                        <span className="hidden sm:inline text-neutral-300 dark:text-white/15">•</span>
+                        <span className="hidden sm:inline text-neutral-500 dark:text-neutral-400 font-sans">
                             {reducedMotion ? "Motion: Static Mode" : "Continuous Live Stream"}
                         </span>
                     </div>

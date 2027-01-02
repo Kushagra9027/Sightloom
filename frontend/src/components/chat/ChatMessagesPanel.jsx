@@ -1,4 +1,5 @@
-import React, { useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {
@@ -656,10 +657,12 @@ export default function ChatMessagesPanel({
     const [refreshingModels, setRefreshingModels] = useState(false);
     const [proLockNotice, setProLockNotice] = useState("");
     const [resetCountdown, setResetCountdown] = useState(() => computeUtcResetLabel());
+    const [modelMenuCoords, setModelMenuCoords] = useState({ bottom: 72, left: 16, width: 292 });
 
     const messagesEndRef = useRef(null);
     const textareaRef = useRef(null);
     const modelMenuRef = useRef(null);
+    const modelMenuPanelRef = useRef(null);
     const quickMenuRef = useRef(null);
 
     const activeModelInfo = useMemo(() => {
@@ -705,10 +708,24 @@ export default function ChatMessagesPanel({
         return () => clearInterval(interval);
     }, []);
 
+    const updateModelMenuPosition = useCallback(() => {
+        const el = modelMenuRef.current;
+        if (!el || typeof window === "undefined") return;
+        const rect = el.getBoundingClientRect();
+        const menuW = Math.min(296, Math.max(264, window.innerWidth - 16));
+        const preferredLeft = rect.right - menuW;
+        const left = Math.max(8, Math.min(preferredLeft, window.innerWidth - menuW - 8));
+        const bottom = Math.max(8, window.innerHeight - rect.top + 8);
+        setModelMenuCoords({ bottom, left, width: menuW });
+    }, []);
+
     useEffect(() => {
         if (!modelMenuOpen && !quickMenuOpen) return;
+        if (modelMenuOpen) updateModelMenuPosition();
         const handleOutside = (e) => {
-            if (modelMenuRef.current && !modelMenuRef.current.contains(e.target)) {
+            const inTrigger = modelMenuRef.current && modelMenuRef.current.contains(e.target);
+            const inPanel = modelMenuPanelRef.current && modelMenuPanelRef.current.contains(e.target);
+            if (!inTrigger && !inPanel) {
                 setModelMenuOpen(false);
                 setMenuView("models");
                 setProLockNotice("");
@@ -725,13 +742,20 @@ export default function ChatMessagesPanel({
                 setProLockNotice("");
             }
         };
+        const handleReposition = () => {
+            if (modelMenuOpen) updateModelMenuPosition();
+        };
         window.addEventListener("mousedown", handleOutside);
         window.addEventListener("keydown", handleEsc);
+        window.addEventListener("resize", handleReposition);
+        window.addEventListener("scroll", handleReposition, true);
         return () => {
             window.removeEventListener("mousedown", handleOutside);
             window.removeEventListener("keydown", handleEsc);
+            window.removeEventListener("resize", handleReposition);
+            window.removeEventListener("scroll", handleReposition, true);
         };
-    }, [modelMenuOpen, quickMenuOpen]);
+    }, [modelMenuOpen, quickMenuOpen, updateModelMenuPosition]);
 
     const askedSet = useMemo(() => {
         const set = new Set();
@@ -836,25 +860,17 @@ export default function ChatMessagesPanel({
             : "bg-gradient-to-r from-sky-500 to-emerald-400";
 
     return (
-        <div className="flex-1 flex flex-col h-full min-h-0 min-w-0 bg-[#F8FAFC] dark:bg-[#080A0F] relative overflow-hidden">
-            {/* Moving Living Backdrop Layer */}
+        <div className="flex-1 flex flex-col h-full min-h-0 min-w-0 bg-[#F8FAFC] dark:bg-[#040507] relative overflow-hidden">
+            {/* Moving Living Backdrop Layer (Clean obsidian ambient lighting) */}
             <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden z-0">
-                <div
-                    className="ask-grid-drift absolute inset-0 opacity-[0.42] dark:opacity-[0.18]"
-                    style={{
-                        backgroundImage:
-                            "radial-gradient(circle at 1px 1px, rgba(100,116,139,0.22) 1px, transparent 0)",
-                        backgroundSize: "32px 32px"
-                    }}
-                />
-                <div className="ask-aurora-a absolute -top-24 left-[12%] h-[320px] w-[360px] rounded-full bg-sky-400/16 dark:bg-[#38BDF8]/[0.10] blur-[95px]" />
-                <div className="ask-aurora-b absolute bottom-[-60px] right-[8%] h-[340px] w-[400px] rounded-full bg-indigo-500/12 dark:bg-emerald-500/[0.08] blur-[110px]" />
+                <div className="ask-aurora-a absolute -top-24 left-[12%] h-[320px] w-[360px] rounded-full bg-sky-400/16 dark:bg-[#38BDF8]/[0.08] blur-[95px]" />
+                <div className="ask-aurora-b absolute bottom-[-60px] right-[8%] h-[340px] w-[400px] rounded-full bg-indigo-500/12 dark:bg-emerald-500/[0.06] blur-[110px]" />
             </div>
 
             {/* Scrollable Messages Area */}
             <div className="relative z-10 flex-1 overflow-y-auto px-4 py-4 md:px-6 space-y-5 flex flex-col min-h-0">
                 {messages.length === 0 && !sending ? (
-                    <div className="max-w-[740px] w-full mx-auto py-3 sm:py-5 px-1 flex-1 flex flex-col justify-center min-h-min">
+                    <div className="max-w-[740px] w-full m-auto py-4 sm:py-6 px-1">
                         <div className="text-center mb-5">
                             {/* Bespoke Animated Sightloom AI Hero Emblem */}
                             <div className="group inline-flex h-12 w-12 items-center justify-center rounded-2xl bg-white/85 dark:bg-[#0E131D]/90 border border-sky-500/20 dark:border-white/[0.12] mb-3 shadow-[0_8px_30px_-8px_rgba(56,189,248,0.30)] backdrop-blur-md transition-transform duration-300 hover:scale-105 cursor-default">
@@ -1156,7 +1172,7 @@ export default function ChatMessagesPanel({
                                             className="inline-flex items-center gap-1.5 rounded-full hover:bg-neutral-100 dark:hover:bg-white/[0.07] px-2.5 py-1 text-[12px] text-neutral-700 dark:text-[#E2E8F0] transition cursor-pointer !outline-none focus-visible:!outline-none max-w-full"
                                         >
                                             <ModelBrandIcon brand={activeModelInfo.brand} className="w-3.5 h-3.5 shrink-0" idSuffix="pill" />
-                                            <span className="font-semibold truncate max-w-[125px]">{activeModelInfo.name}</span>
+                                            <span className="font-semibold truncate max-w-[175px]">{activeModelInfo.name}</span>
                                             {activeModelInfo.variant && (
                                                 <span className="text-neutral-400 dark:text-[#8E96A4] font-normal hidden sm:inline">
                                                     {activeModelInfo.variant}
@@ -1173,13 +1189,23 @@ export default function ChatMessagesPanel({
                                             />
                                         </button>
 
-                                        {/* Compact Solid Model Selection Panel */}
-                                        {modelMenuOpen && (
-                                            <div
-                                                role="menu"
-                                                aria-label="AI Model Selection"
-                                                className="absolute bottom-full left-0 mb-2 w-[276px] sm:w-[296px] rounded-2xl border border-neutral-200 dark:border-white/[0.12] bg-white dark:bg-[#16181D] shadow-[0_20px_50px_-14px_rgba(0,0,0,0.68)] z-50 overflow-hidden animate-fadeIn text-neutral-900 dark:text-[#E5E7EB]"
-                                            >
+                                        {/* Compact Obsidian Glass Model Selection Panel (Portaled above overflow/sidebars) */}
+                                        {modelMenuOpen &&
+                                            typeof document !== "undefined" &&
+                                            createPortal(
+                                                <div
+                                                    ref={modelMenuPanelRef}
+                                                    role="menu"
+                                                    aria-label="AI Model Selection"
+                                                    style={{
+                                                        position: "fixed",
+                                                        bottom: `${modelMenuCoords.bottom}px`,
+                                                        left: `${modelMenuCoords.left}px`,
+                                                        width: `${modelMenuCoords.width}px`,
+                                                        zIndex: 9990
+                                                    }}
+                                                    className="rounded-2xl border border-neutral-200 dark:border-white/[0.14] bg-white/95 dark:bg-[#07090D]/95 backdrop-blur-2xl backdrop-saturate-150 shadow-[0_24px_60px_-14px_rgba(0,0,0,0.82),inset_0_1px_0_rgba(255,255,255,0.12)] overflow-hidden animate-fadeIn text-neutral-900 dark:text-[#E5E7EB]"
+                                                >
                                                 {menuView === "models" && (
                                                     <div className="p-1.5">
                                                         <div className="flex items-center justify-between px-2 py-0.5">
@@ -1434,8 +1460,9 @@ export default function ChatMessagesPanel({
                                                         </div>
                                                     </div>
                                                 )}
-                                            </div>
-                                        )}
+                                                </div>,
+                                                document.body
+                                            )}
                                     </div>
                                 </div>
 

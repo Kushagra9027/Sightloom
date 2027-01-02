@@ -1,4 +1,5 @@
 import React, { useState, useEffect, useMemo, useRef } from "react";
+import { createPortal } from "react-dom";
 import { Search, Database, Columns, Compass, Zap, Clock } from "lucide-react";
 
 const RECENT_KEY = "sightloom_cmd_recent";
@@ -137,19 +138,19 @@ export default function CommandPalette({
         }
     };
 
-    if (!isOpen) return null;
+    if (!isOpen || typeof document === "undefined") return null;
 
-    return (
+    return createPortal(
         <div
-            style={{ zIndex: "var(--z-modal)" }}
-            className="fixed inset-0 bg-black/60 flex items-start justify-center pt-[14vh] p-4"
+            style={{ zIndex: 9999 }}
+            className="modal-backdrop-in fixed inset-0 bg-black/65 backdrop-blur-sm flex items-start justify-center pt-[14vh] p-4"
             onClick={onClose}
         >
             <div
                 role="dialog"
+                aria-modal="true"
                 aria-label="Command palette"
-                style={{ borderRadius: "var(--radius-xl)", boxShadow: "var(--shadow-2)" }}
-                className="w-full max-w-lg bg-[var(--surface)] border border-[var(--border-strong)] overflow-hidden"
+                className="modal-glass-in w-full max-w-lg rounded-2xl border border-neutral-200/80 dark:border-white/[0.12] bg-white/95 dark:bg-[#050609]/94 backdrop-blur-2xl shadow-[0_28px_72px_rgba(0,0,0,0.8),inset_0_1px_0_rgba(255,255,255,0.12)] overflow-hidden"
                 onClick={(e) => e.stopPropagation()}
                 onKeyDown={handleKeyDown}
             >
@@ -171,7 +172,7 @@ export default function CommandPalette({
                     </kbd>
                 </div>
 
-                <div className="max-h-80 overflow-y-auto py-1.5">
+                <div className="max-h-80 overflow-y-auto no-scrollbar py-1.5">
                     {filtered.length === 0 ? (
                         <div className="py-8 text-center text-xs text-[var(--text-muted)]">
                             No matching datasets, columns, or actions.
@@ -211,6 +212,7 @@ export default function CommandPalette({
                     )}
                 </div>
             </div>
-        </div>
+        </div>,
+        document.body
     );
 }

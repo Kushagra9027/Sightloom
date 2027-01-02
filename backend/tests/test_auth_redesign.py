@@ -361,3 +361,138 @@ def test_oauth_callback_github_success_with_private_email():
         assert "sightloom_refresh_token" in res.cookies
 
 
+def test_oauth_callback_github_via_google_redirect_path():
+    """Ensures signed state provider ('github') overrides callback URL path segment (/google)."""
+    client = TestClient(app)
+    state_payload = {
+        "provider": "github",
+        "nonce": "test_nonce_gh_mismatch",
+        "type": "oauth_state",
+        "exp": datetime.now(timezone.utc) + timedelta(minutes=10)
+    }
+    state = jwt.encode(state_payload, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
+    client.cookies.set("sightloom_oauth_state", "test_nonce_gh_mismatch")
+
+    gh_email = f"github_cross_cb_{datetime.now().timestamp()}@example.com"
+    mock_token_resp = MagicMock()
+    mock_token_resp.status_code = 200
+    mock_token_resp.json.return_value = {"access_token": "mock_gh_tok_2"}
+
+    mock_user_resp = MagicMock()
+    mock_user_resp.status_code = 200
+    mock_user_resp.json.return_value = {"id": 4242, "login": "gh-user", "name": "GitHub Cross", "email": gh_email}
+
+    async def mock_post(*args, **kwargs):
+        return mock_token_resp
+
+    async def mock_get(*args, **kwargs):
+        return mock_user_resp
+
+    with patch.object(settings, "GITHUB_CLIENT_ID", "gh_id"), \
+         patch.object(settings, "GITHUB_CLIENT_SECRET", "gh_secret"), \
+         patch("httpx.AsyncClient.post", side_effect=mock_post), \
+         patch("httpx.AsyncClient.get", side_effect=mock_get):
+
+        res = client.post("/auth/oauth/google/callback", json={
+            "code": "valid_gh_code_cross",
+            "state": state
+        })
+        assert res.status_code == 200
+        assert res.json()["user"]["email"] == gh_email
+
+
+def test_github_authorize_includes_select_account_prompt():
+    client = TestClient(app)
+    with patch.object(settings, "GITHUB_CLIENT_ID", "mock_gh_id"), \
+         patch.object(settings, "GITHUB_CLIENT_SECRET", "mock_gh_secret"):
+        res = client.get("/auth/oauth/github/authorize")
+        assert res.status_code == 200
+        auth_url = res.json()["authorization_url"]
+        assert "github.com/login/oauth/authorize" in auth_url
+        assert "prompt=select_account" in auth_url
+
+
+def test_oauth_provider_email_collision_rejected_cleanly():
+    """
+    If an account was registered via Google, trying GitHub with that same email
+    must return HTTP 409 instructing the user to sign in with Google instead
+    (and vice versa for GitHub -> Google or Password -> GitHub).
+    """
+    client = TestClient(app)
+    shared_email = f"collision_{datetime.now().timestamp()}@gmail.com"
+
+    # 1. Create account via Google OAuth
+    g_state = jwt.encode(
+        {
+            "provider": "google",
+            "nonce": "nonce_g_1",
+            "type": "oauth_state",
+            "exp": datetime.now(timezone.utc) + timedelta(minutes=10)
+        },
+        settings.SECRET_KEY,
+        algorithm=settings.ALGORITHM
+    )
+    client.cookies.set("sightloom_oauth_state", "nonce_g_1")
+
+    g_token_resp = MagicMock(status_code=200)
+    g_token_resp.json.return_value = {"access_token": "g_tok"}
+    g_info_resp = MagicMock(status_code=200)
+    g_info_resp.json.return_value = {
+        "email": shared_email,
+        "email_verified": True,
+        "name": "Google User",
+        "picture": "https://lh3.googleusercontent.com/a/avatar"
+    }
+
+    async def mock_g_post(*args, **kwargs):
+        return g_token_resp
+
+    async def mock_g_get(*args, **kwargs):
+        return g_info_resp
+
+    with patch.object(settings, "GOOGLE_CLIENT_ID", "gid"), \
+         patch.object(settings, "GOOGLE_CLIENT_SECRET", "gsec"), \
+         patch("httpx.AsyncClient.post", side_effect=mock_g_post), \
+         patch("httpx.AsyncClient.get", side_effect=mock_g_get):
+        res1 = client.post("/auth/oauth/google/callback", json={"code": "c1", "state": g_state})
+        assert res1.status_code == 200
+
+    # 2. Now attempt GitHub OAuth with the SAME Gmail -> must return 409 Conflict
+    gh_state = jwt.encode(
+        {
+            "provider": "github",
+            "nonce": "nonce_gh_2",
+            "type": "oauth_state",
+            "exp": datetime.now(timezone.utc) + timedelta(minutes=10)
+        },
+        settings.SECRET_KEY,
+        algorithm=settings.ALGORITHM
+    )
+    client.cookies.set("sightloom_oauth_state", "nonce_gh_2")
+
+    gh_token_resp = MagicMock(status_code=200)
+    gh_token_resp.json.return_value = {"access_token": "gh_tok"}
+    gh_user_resp = MagicMock(status_code=200)
+    gh_user_resp.json.return_value = {
+        "id": 888,
+        "login": "shareduser",
+        "name": "GH User",
+        "email": shared_email
+    }
+
+    async def mock_gh_post(*args, **kwargs):
+        return gh_token_resp
+
+    async def mock_gh_get(*args, **kwargs):
+        return gh_user_resp
+
+    with patch.object(settings, "GITHUB_CLIENT_ID", "ghid"), \
+         patch.object(settings, "GITHUB_CLIENT_SECRET", "ghsec"), \
+         patch("httpx.AsyncClient.post", side_effect=mock_gh_post), \
+         patch("httpx.AsyncClient.get", side_effect=mock_gh_get):
+        res2 = client.post("/auth/oauth/github/callback", json={"code": "c2", "state": gh_state})
+        assert res2.status_code == 409
+        assert "already exists" in res2.json()["detail"].lower()
+        assert "google" in res2.json()["detail"].lower()
+
+

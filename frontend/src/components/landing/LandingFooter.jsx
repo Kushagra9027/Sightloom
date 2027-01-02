@@ -16,7 +16,7 @@ export default function LandingFooter({ onScrollToSection }) {
     };
 
     return (
-        <footer className="border-t border-neutral-200 dark:border-neutral-850 bg-white dark:bg-[#070709] text-neutral-600 dark:text-neutral-400 text-xs transition-colors">
+        <footer className="relative z-10 border-t border-neutral-200/70 dark:border-white/[0.07] bg-white/90 dark:bg-[#04060A]/92 text-neutral-600 dark:text-neutral-400 text-xs transition-colors">
             <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-14 sm:py-16">
                 <div className="grid grid-cols-1 md:grid-cols-12 gap-10 lg:gap-12">
                     {/* Brand Column */}

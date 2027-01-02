@@ -856,7 +856,7 @@ export default function DistributionsTab({
                             data={preparedHistogramData}
                             xKey="label"
                             yKey="count"
-                            variant="cyan"
+                            variant={paletteVariant}
                             layout="auto"
                             showValuesOnTop={true}
                             height={300}
@@ -874,7 +874,7 @@ export default function DistributionsTab({
                                             data={Object.entries(summaryStats.temporal_summary.seasonality_day_of_week).map(([k, v]) => ({ name: k, value: v }))}
                                             xKey="name"
                                             yKey="value"
-                                            variant="mint"
+                                            variant={paletteVariant}
                                             layout="horizontal"
                                             showValuesOnTop={true}
                                             height={200}
@@ -890,7 +890,7 @@ export default function DistributionsTab({
                                             data={Object.entries(summaryStats.temporal_summary.seasonality_month_of_year).map(([k, v]) => ({ name: k, value: v }))}
                                             xKey="name"
                                             yKey="value"
-                                            variant="amber"
+                                            variant={paletteVariant}
                                             layout="horizontal"
                                             showValuesOnTop={true}
                                             height={200}

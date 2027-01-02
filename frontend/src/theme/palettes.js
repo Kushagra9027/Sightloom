@@ -292,7 +292,7 @@ export function buildCustomPalette({ id, name, baseHue = 195 }) {
 }
 
 export function getPaletteTokens(palette, theme = "dark") {
-    const p = palette || BUILTIN_PALETTES.spectrum;
+    const p = palette || BUILTIN_PALETTES["sightloom-default"];
     return p[theme === "light" ? "light" : "dark"] || p.dark;
 }
 

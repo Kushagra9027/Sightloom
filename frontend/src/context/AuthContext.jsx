@@ -9,6 +9,8 @@ import {
     exchangeOAuthCode as apiOAuthCallback,
     updateUserAvatar as apiUpdateUserAvatar,
     deleteUserAvatar as apiDeleteUserAvatar,
+    updateUserPreferences as apiUpdateUserPreferences,
+    updateUserProfile as apiUpdateUserProfile,
     getStoredToken,
     setStoredToken,
     clearStoredTokens
@@ -22,32 +24,45 @@ export function AuthProvider({ children }) {
     const [isLoading, setIsLoading] = useState(true);
     const [authError, setAuthError] = useState(null);
 
-    // Initial session restoration on application mount
+    // Initial session restoration on application mount (retries transient 5xx/network outages across server restarts)
     useEffect(() => {
         let isMounted = true;
 
         async function restoreSession() {
-            try {
-                // Try silent session restoration via HttpOnly refresh cookie
-                const res = await apiRefresh();
-                if (isMounted && res.data) {
-                    const newToken = res.data.access_token;
-                    const userData = res.data.user;
-                    setStoredToken(newToken, Boolean(localStorage.getItem("sightloom_token") || localStorage.getItem("datavyn_token")));
-                    setToken(newToken);
-                    setUser(userData);
+            for (let attempt = 0; attempt < 3; attempt += 1) {
+                try {
+                    // Try silent session restoration via HttpOnly refresh cookie
+                    const res = await apiRefresh();
+                    if (isMounted && res.data) {
+                        const newToken = res.data.access_token;
+                        const userData = res.data.user;
+                        setStoredToken(
+                            newToken,
+                            Boolean(localStorage.getItem("sightloom_token") || localStorage.getItem("datavyn_token"))
+                        );
+                        setToken(newToken);
+                        setUser(userData);
+                    }
+                    break;
+                } catch (err) {
+                    const httpStatus = err?.response?.status;
+                    const isTransient = !err?.response || [502, 503, 504].includes(httpStatus);
+                    if (isTransient && attempt < 2) {
+                        await new Promise((r) => setTimeout(r, 600 * (attempt + 1)));
+                        if (!isMounted) return;
+                        continue;
+                    }
+                    // Only wipe tokens on explicit auth rejection (401/403), not temporary server restarts
+                    if (isMounted && (httpStatus === 401 || httpStatus === 403 || !isTransient)) {
+                        clearStoredTokens();
+                        setToken("");
+                        setUser(null);
+                    }
+                    break;
                 }
-            } catch {
-                // If refresh fails, check if we had a stored token or fallback gracefully
-                if (isMounted) {
-                    clearStoredTokens();
-                    setToken("");
-                    setUser(null);
-                }
-            } finally {
-                if (isMounted) {
-                    setIsLoading(false);
-                }
+            }
+            if (isMounted) {
+                setIsLoading(false);
             }
         }
 
@@ -161,12 +176,17 @@ export function AuthProvider({ children }) {
             setUser(userData);
             return userData;
         } catch (err) {
+            const status = err.response?.status;
+            const isTransient = !err.response || [502, 503, 504].includes(status);
             const detail =
                 err.response?.data?.detail ||
                 err.message ||
                 `Failed to complete ${provider} authentication.`;
             setAuthError(detail);
-            throw new Error(detail);
+            const wrapped = new Error(detail);
+            wrapped.status = status;
+            wrapped.isTransient = isTransient;
+            throw wrapped;
         }
     }, []);
 
@@ -186,6 +206,41 @@ export function AuthProvider({ children }) {
         return res.data;
     }, []);
 
+    const updateDisplayName = useCallback(async (name) => {
+        const cleanName = String(name || "").trim();
+        const res = await apiUpdateUserProfile(cleanName);
+        if (res?.data) {
+            setUser(res.data);
+        }
+        return res?.data;
+    }, []);
+
+    const saveOnboardingProfile = useCallback(async ({ username = "", date_of_birth = "", role = "", topics = [] } = {}) => {
+        const payload = {
+            onboarding_completed: true,
+            username: String(username || "").trim().replace(/^@+/, ""),
+            date_of_birth: String(date_of_birth || "").trim(),
+            role: String(role || "").trim(),
+            topics: Array.isArray(topics) ? topics : []
+        };
+        const res = await apiUpdateUserPreferences(payload);
+        setUser((prev) =>
+            prev
+                ? {
+                      ...prev,
+                      onboarding_completed: true,
+                      profile_meta: {
+                          username: res?.data?.username ?? payload.username,
+                          date_of_birth: res?.data?.date_of_birth ?? payload.date_of_birth,
+                          role: res?.data?.role ?? payload.role,
+                          topics: res?.data?.topics ?? payload.topics
+                      }
+                  }
+                : prev
+        );
+        return res?.data;
+    }, []);
+
     const value = {
         user,
         token,
@@ -200,7 +255,9 @@ export function AuthProvider({ children }) {
         resetPassword,
         handleOAuthCallback,
         uploadAvatar,
-        removeAvatar
+        removeAvatar,
+        updateDisplayName,
+        saveOnboardingProfile
     };
 
     return <AuthContext.Provider value={value}>{children}</AuthContext.Provider>;

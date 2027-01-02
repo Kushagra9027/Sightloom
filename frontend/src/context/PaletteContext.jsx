@@ -2,6 +2,7 @@ import React, { createContext, useContext, useState, useEffect, useMemo, useCall
 import { BUILTIN_PALETTES, buildCustomPaletteFromColors, getPaletteTokens, getPaletteCssVars } from "../theme/palettes";
 import { getUserPreferences, updateUserPreferences, getStoredToken } from "../services/api";
 import { useTheme } from "./ThemeContext";
+import { useAuth } from "./AuthContext";
 
 const PaletteContext = createContext({
     paletteId: "sightloom-default",
@@ -20,9 +21,12 @@ const PaletteContext = createContext({
 });
 
 export function PaletteProvider({ children }) {
-    const { theme, chartSurface, setThemeMode, setChartSurface, setReduceEffects } = useTheme();
+    const { theme, chartSurface, hydrateThemePreferences } = useTheme();
+    const { token } = useAuth();
     const effectiveChartTheme = chartSurface === "always-dark" ? "dark" : theme;
     const syncedFromServerRef = useRef(false);
+    const persistTimerRef = useRef(null);
+    const pendingPatchRef = useRef({});
 
     const [customPalettes, setCustomPalettes] = useState(() => {
         try {
@@ -51,10 +55,14 @@ export function PaletteProvider({ children }) {
         }
     });
 
-    // Hydrate from authenticated user preferences on mount
+    // Hydrate from authenticated user preferences on sign-in / mount
     useEffect(() => {
-        const token = getStoredToken();
-        if (!token || syncedFromServerRef.current) return;
+        const activeToken = token || getStoredToken();
+        if (!activeToken) {
+            syncedFromServerRef.current = false;
+            return;
+        }
+        if (syncedFromServerRef.current) return;
         syncedFromServerRef.current = true;
         getUserPreferences()
             .then((res) => {
@@ -63,24 +71,34 @@ export function PaletteProvider({ children }) {
                 if (Array.isArray(prefs.customPalettes)) setCustomPalettes(prefs.customPalettes);
                 if (prefs.paletteId) setPaletteIdState(prefs.paletteId);
                 if (prefs.cardPalettes && typeof prefs.cardPalettes === "object") setCardPalettes(prefs.cardPalettes);
-                if (prefs.themeMode === "light" || prefs.themeMode === "dark" || prefs.themeMode === "system") {
-                    setThemeMode(prefs.themeMode);
-                }
-                if (prefs.chartSurface === "auto" || prefs.chartSurface === "always-dark") {
-                    setChartSurface(prefs.chartSurface);
-                }
-                if (typeof prefs.reduceEffects === "boolean") {
-                    setReduceEffects(prefs.reduceEffects);
-                }
+                hydrateThemePreferences({
+                    themeMode: prefs.themeMode,
+                    chartSurface: prefs.chartSurface,
+                    reduceEffects: prefs.reduceEffects
+                });
             })
             .catch(() => {
                 // Non-blocking fallback to localStorage
             });
-    }, [setThemeMode, setChartSurface, setReduceEffects]);
+    }, [token, hydrateThemePreferences]);
+
+    useEffect(() => {
+        return () => {
+            if (persistTimerRef.current) clearTimeout(persistTimerRef.current);
+        };
+    }, []);
 
     const persistPreferences = useCallback((patch) => {
         if (!getStoredToken()) return;
-        updateUserPreferences(patch).catch(() => {});
+        pendingPatchRef.current = { ...pendingPatchRef.current, ...patch };
+        if (persistTimerRef.current) clearTimeout(persistTimerRef.current);
+        persistTimerRef.current = setTimeout(() => {
+            const payload = pendingPatchRef.current;
+            pendingPatchRef.current = {};
+            if (Object.keys(payload).length > 0) {
+                updateUserPreferences(payload).catch(() => {});
+            }
+        }, 120);
     }, []);
 
     const allPalettes = useMemo(
@@ -89,7 +107,7 @@ export function PaletteProvider({ children }) {
     );
 
     const resolvePalette = useCallback(
-        (id) => allPalettes.find((p) => p.id === id) || BUILTIN_PALETTES.spectrum,
+        (id) => allPalettes.find((p) => p.id === id) || BUILTIN_PALETTES["sightloom-default"],
         [allPalettes]
     );
 
@@ -109,7 +127,7 @@ export function PaletteProvider({ children }) {
             localStorage.setItem("sightloom_palette_id", paletteId);
             if (typeof window !== "undefined") {
                 const url = new URL(window.location.href);
-                if (paletteId && paletteId !== "spectrum") {
+                if (paletteId && paletteId !== "sightloom-default") {
                     url.searchParams.set("palette", paletteId);
                 } else {
                     url.searchParams.delete("palette");
@@ -122,9 +140,19 @@ export function PaletteProvider({ children }) {
     }, [activePalette, effectiveChartTheme, paletteId]);
 
     const setPaletteId = useCallback(
-        (id) => {
+        (id, options = {}) => {
             setPaletteIdState(id);
-            persistPreferences({ paletteId: id });
+            if (!options.keepCardOverrides) {
+                setCardPalettes({});
+                try {
+                    localStorage.removeItem("sightloom_card_palettes");
+                } catch {
+                    // ignore
+                }
+                persistPreferences({ paletteId: id, cardPalettes: {} });
+            } else {
+                persistPreferences({ paletteId: id });
+            }
         },
         [persistPreferences]
     );
@@ -158,8 +186,8 @@ export function PaletteProvider({ children }) {
                 } catch {
                     // ignore
                 }
-                const nextPid = paletteId === id ? "spectrum" : paletteId;
-                if (paletteId === id) setPaletteIdState("spectrum");
+                const nextPid = paletteId === id ? "sightloom-default" : paletteId;
+                if (paletteId === id) setPaletteIdState("sightloom-default");
                 persistPreferences({ customPalettes: next, paletteId: nextPid });
                 return next;
             });
@@ -170,15 +198,15 @@ export function PaletteProvider({ children }) {
     const restoreDefaultPalettes = useCallback(() => {
         setCustomPalettes([]);
         setCardPalettes({});
-        setPaletteIdState("spectrum");
+        setPaletteIdState("sightloom-default");
         try {
             localStorage.removeItem("sightloom_custom_palettes");
             localStorage.removeItem("sightloom_card_palettes");
-            localStorage.setItem("sightloom_palette_id", "spectrum");
+            localStorage.setItem("sightloom_palette_id", "sightloom-default");
         } catch {
             // ignore
         }
-        persistPreferences({ customPalettes: [], cardPalettes: {}, paletteId: "spectrum" });
+        persistPreferences({ customPalettes: [], cardPalettes: {}, paletteId: "sightloom-default" });
     }, [persistPreferences]);
 
     const setCardPalette = useCallback(

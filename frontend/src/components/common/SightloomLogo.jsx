@@ -1,5 +1,6 @@
-import React, { useState, useEffect, useCallback, useRef } from "react";
-import { useNavigate, useLocation } from "react-router-dom";
+import React, { useState, useEffect, useCallback, useRef, useContext } from "react";
+import { flushSync } from "react-dom";
+import { UNSAFE_LocationContext, UNSAFE_NavigationContext } from "react-router-dom";
 
 const WORDMARK_LETTERS = ["S", "I", "G", "H", "T", "L", "O", "O", "M"];
 
@@ -41,17 +42,13 @@ export default function SightloomLogo({
         return () => mediaQuery.removeEventListener("change", handler);
     }, []);
 
-    // Safe router hooks (works seamlessly inside router and gracefully outside)
-    let navigate = null;
-    let location = null;
-    try {
-        navigate = useNavigate();
-        location = useLocation();
-    } catch {
-        // Fallback when rendered outside Router context
-    }
+    // Safe router context lookup (works seamlessly inside Router and gracefully outside)
+    const navigationCtx = useContext(UNSAFE_NavigationContext);
+    const locationCtx = useContext(UNSAFE_LocationContext);
+    const navigator = navigationCtx?.navigator || null;
+    const location = locationCtx?.location || null;
 
-    // Unified client-side navigation handler to '/'
+    // Unified optical-dissolve navigation handler to Landing Page
     const handleNavigate = useCallback(
         (e) => {
             if (!clickable) return;
@@ -63,18 +60,47 @@ export default function SightloomLogo({
             const currentPath = location?.pathname || (typeof window !== "undefined" ? window.location.pathname : "/");
             if (currentPath === "/" || currentPath === "/landing") {
                 if (typeof window !== "undefined") {
-                    window.scrollTo({ top: 0, behavior: "smooth" });
+                    const landingScroll = document.getElementById("landing-scroll-container");
+                    if (landingScroll) {
+                        landingScroll.scrollTo({ top: 0, behavior: "smooth" });
+                    } else {
+                        window.scrollTo({ top: 0, behavior: "smooth" });
+                    }
                 }
-            } else if (navigate) {
-                navigate("/");
-                if (typeof window !== "undefined") {
-                    window.scrollTo({ top: 0, behavior: "smooth" });
+                return;
+            }
+
+            const targetRoute = "/landing";
+            const canViewTransition =
+                !prefersReducedMotion &&
+                typeof document !== "undefined" &&
+                typeof document.startViewTransition === "function";
+
+            if (navigator) {
+                if (canViewTransition) {
+                    const root = document.documentElement;
+                    root.classList.add("theme-switching");
+                    try {
+                        const transition = document.startViewTransition(() => {
+                            flushSync(() => {
+                                navigator.push(targetRoute);
+                            });
+                        });
+                        const cleanup = () => root.classList.remove("theme-switching");
+                        transition.finished.finally(cleanup);
+                        setTimeout(cleanup, 600);
+                    } catch {
+                        root.classList.remove("theme-switching");
+                        navigator.push(targetRoute);
+                    }
+                } else {
+                    navigator.push(targetRoute);
                 }
             } else if (typeof window !== "undefined") {
-                window.location.href = "/";
+                window.location.href = targetRoute;
             }
         },
-        [clickable, onClick, location, navigate]
+        [clickable, onClick, location, navigator, prefersReducedMotion]
     );
 
     const handleKeyDown = useCallback(
@@ -155,14 +181,14 @@ export default function SightloomLogo({
         const distance = Math.abs(hoveredIndex - index);
 
         if (distance === 0) {
-            // Direct hover: Noticeable scale (1.18), translateZ(12px), magnetic offset (1-2px), Y-axis tilt (3-5deg)
-            const mx = magneticOffset.x || 0;
-            const my = magneticOffset.y || 0;
+            // Direct hover: Subtle crisp lift without clipping or overlapping adjacent glyphs
+            const mx = Math.max(-0.5, Math.min(0.5, magneticOffset.x || 0));
+            const my = Math.max(-0.8, Math.min(0.8, magneticOffset.y || 0));
             const tilt = magneticOffset.tiltY || 0;
             return {
                 style: {
                     display: "inline-block",
-                    transform: `translate3d(${mx}px, ${my}px, 12px) scale(1.18) rotateY(${tilt}deg)`,
+                    transform: `translate3d(${mx}px, ${my - 0.5}px, 8px) scale(1.10) rotateY(${tilt}deg)`,
                     transition: "transform 140ms cubic-bezier(0.2, 0.8, 0.2, 1)",
                     transitionDelay: "0ms",
                     transformOrigin: "center center",
@@ -175,12 +201,13 @@ export default function SightloomLogo({
         }
 
         if (distance === 1) {
-            // Immediate adjacent: cascading 25ms delay, translateZ(3.5px), scale(1.05)
+            // Immediate adjacent: gentle outward nudge prevents letter overlap on hover
+            const nudgeX = index < hoveredIndex ? -1.5 : 1.5;
             return {
                 style: {
                     display: "inline-block",
-                    transform: "translate3d(0, 0, 3.5px) scale(1.05) rotateY(0deg)",
-                    transition: "transform 280ms cubic-bezier(0.34, 1.25, 0.64, 1)",
+                    transform: `translate3d(${nudgeX}px, 0, 3px) scale(1.03) rotateY(0deg)`,
+                    transition: "transform 260ms cubic-bezier(0.34, 1.25, 0.64, 1)",
                     transitionDelay: "25ms",
                     transformOrigin: "center center",
                     willChange: "transform, filter",
@@ -261,12 +288,12 @@ export default function SightloomLogo({
                 </svg>
             </div>
 
-            {/* SIGHTLOOM Wordmark with isolated 3D perspective context & smooth collapse */}
+            {/* SIGHTLOOM Wordmark with isolated 3D perspective context & smooth collapse (unclipped when expanded) */}
             <span
-                className={`sightloom-wordmark font-extrabold font-sans uppercase relative inline-flex items-center leading-none overflow-hidden transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${textSizeClass} ${
+                className={`sightloom-wordmark font-extrabold font-sans uppercase relative inline-flex items-center leading-none transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${textSizeClass} ${
                     showWordmark
-                        ? "max-w-[200px] opacity-100 translate-x-0"
-                        : "max-w-0 opacity-0 -translate-x-2 pointer-events-none"
+                        ? "max-w-[220px] px-1.5 -mx-1.5 py-1 -my-1 overflow-visible opacity-100 translate-x-0"
+                        : "max-w-0 overflow-hidden opacity-0 -translate-x-2 pointer-events-none"
                 }`}
                 style={{ perspective: "800px", transformStyle: "preserve-3d" }}
                 onMouseLeave={handleWordmarkLeave}

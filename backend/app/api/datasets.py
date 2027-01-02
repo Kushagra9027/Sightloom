@@ -4,7 +4,7 @@ import uuid
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
-from fastapi import APIRouter, Depends, File, HTTPException, Query, UploadFile, status
+from fastapi import APIRouter, BackgroundTasks, Depends, File, HTTPException, Query, UploadFile, status
 from sqlalchemy.orm import Session
 from sqlalchemy.sql import func
 
@@ -92,6 +92,31 @@ def validate_file_signature(file_path: Path, extension: str) -> bool:
         return False
 
 
+def _warm_upload_caches(
+    workspace_id: int,
+    dataset_id: int,
+    dataset_name: str,
+    file_path: str,
+    df_copy: Any,
+) -> None:
+    """Warm core profile analytics cache asynchronously right after upload commits."""
+    try:
+        profile = profile_dataset(df_copy)
+        set_cached_analytics(
+            workspace_id,
+            dataset_id,
+            file_path,
+            "profile",
+            {
+                "dataset_id": dataset_id,
+                "dataset_name": dataset_name,
+                **profile,
+            },
+        )
+    except Exception as err:
+        logger.debug(f"Background cache warm skipped for dataset {dataset_id}: {err}")
+
+
 @router.post(
     "/upload/{workspace_id}",
     response_model=DatasetResponse,
@@ -106,6 +131,7 @@ def validate_file_signature(file_path: Path, extension: str) -> bool:
 )
 def upload_dataset(
     workspace_id: int,
+    background_tasks: BackgroundTasks,
     file: UploadFile = File(...),
     replace_dataset_id: Optional[int] = Query(None, description="Optional ID of existing dataset to replace"),
     current_user: User = Depends(get_current_user),
@@ -261,6 +287,20 @@ def upload_dataset(
         # Clean up old file only after DB transaction is committed
         if old_key_to_clean and old_key_to_clean != committed_key:
             storage.delete_file(old_key_to_clean)
+
+        # Warm the initial profile cache in the background for instant first open
+        try:
+            committed_abs = storage.get_accessible_path(committed_key)
+            background_tasks.add_task(
+                _warm_upload_caches,
+                dataset.workspace_id,
+                dataset.id,
+                dataset.name,
+                str(committed_abs),
+                df.copy(),
+            )
+        except Exception:
+            pass
 
         return dataset
 

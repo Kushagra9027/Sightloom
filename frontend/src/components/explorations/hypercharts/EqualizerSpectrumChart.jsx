@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useRef, useEffect } from "react";
+import React, { useState, useMemo, useRef, useEffect, useId } from "react";
 import { usePalette } from "../../../context/PaletteContext";
 import { useTheme } from "../../../context/ThemeContext";
 import { formatCompactNumber } from "./chartTheme";
@@ -17,6 +17,7 @@ export default function EqualizerSpectrumChart({
     const [containerWidth, setContainerWidth] = useState(600);
     const [tickPhase, setTickPhase] = useState(0);
     const boxRef = useRef(null);
+    const eqUid = useId().replace(/:/g, "");
 
     useEffect(() => {
         const el = boxRef.current;
@@ -54,12 +55,13 @@ export default function EqualizerSpectrumChart({
     const colW = Math.max(3, Math.min(12, Math.floor((containerWidth - 16) / Math.max(n * 1.45, 1))));
     const gap = Math.max(2, Math.floor(colW * 0.45));
     const svgW = Math.max(containerWidth, n * (colW + gap));
+    const eqGradId = `eq-grad-${eqUid}-${activeTokens.sequential[1]}-${activeTokens.sequential[3]}-${activeTokens.sequential[4]}`.replace(/[^a-zA-Z0-9_-]/g, "");
 
     return (
         <div ref={boxRef} className="w-full overflow-x-auto no-scrollbar">
             <svg width={svgW} height={height} className="block" role="img" aria-label="Equalizer spectrum chart">
                 <defs>
-                    <linearGradient id="eq-grad" x1="0" y1="1" x2="0" y2="0">
+                    <linearGradient id={eqGradId} x1="0" y1="1" x2="0" y2="0">
                         <stop offset="0%" stopColor={activeTokens.sequential[1]} />
                         <stop offset="55%" stopColor={activeTokens.sequential[3]} />
                         <stop offset="100%" stopColor={activeTokens.sequential[4]} />
@@ -94,7 +96,7 @@ export default function EqualizerSpectrumChart({
                                 width={colW}
                                 height={barH}
                                 rx={2}
-                                fill={isSel ? activeTokens.categorical[3] : "url(#eq-grad)"}
+                                fill={isSel ? activeTokens.categorical[3] : `url(#${eqGradId})`}
                                 opacity={dimmed ? 0.45 : 1}
                                 style={{
                                     filter: !reduceEffects && hoveredIdx === i ? `drop-shadow(0 0 6px ${activeTokens.categorical[1]})` : undefined,

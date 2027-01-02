@@ -101,7 +101,7 @@ export default function SocialAuthButtons({ disabled = false }) {
                     onClick={() => handleOAuthClick("Google")}
                     disabled={disabled || loadingProvider === "google"}
                     aria-label="Continue with Google"
-                    className="min-h-[44px] flex items-center justify-center gap-2.5 rounded-xl border border-neutral-300 hover:border-neutral-400 dark:border-neutral-800 dark:hover:border-neutral-700 bg-white dark:bg-[#121319] hover:bg-neutral-50 dark:hover:bg-neutral-800/80 active:scale-[0.99] px-3.5 py-2.5 text-xs font-semibold text-neutral-800 dark:text-white transition duration-150 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed shadow-sm select-none"
+                    className="min-h-[44px] flex items-center justify-center gap-1.5 rounded-xl border border-neutral-300/90 hover:border-neutral-400 dark:border-white/[0.12] dark:hover:border-white/[0.22] bg-white/80 dark:bg-white/[0.05] hover:bg-white dark:hover:bg-white/[0.09] backdrop-blur-md active:scale-[0.99] px-2.5 py-2.5 text-[11.5px] font-semibold text-neutral-800 dark:text-white transition duration-150 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed shadow-sm select-none whitespace-nowrap"
                 >
                     {/* Official Google 'G' multicolored SVG */}
                     <svg className="w-4 h-4 flex-shrink-0" viewBox="0 0 24 24">
@@ -131,7 +131,7 @@ export default function SocialAuthButtons({ disabled = false }) {
                     onClick={() => handleOAuthClick("GitHub")}
                     disabled={disabled || loadingProvider === "github"}
                     aria-label="Continue with GitHub"
-                    className="min-h-[44px] flex items-center justify-center gap-2.5 rounded-xl border border-neutral-300 hover:border-neutral-400 dark:border-neutral-800 dark:hover:border-neutral-700 bg-white dark:bg-[#121319] hover:bg-neutral-50 dark:hover:bg-neutral-800/80 active:scale-[0.99] px-3.5 py-2.5 text-xs font-semibold text-neutral-800 dark:text-white transition duration-150 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed shadow-sm select-none"
+                    className="min-h-[44px] flex items-center justify-center gap-1.5 rounded-xl border border-neutral-300/90 hover:border-neutral-400 dark:border-white/[0.12] dark:hover:border-white/[0.22] bg-white/80 dark:bg-white/[0.05] hover:bg-white dark:hover:bg-white/[0.09] backdrop-blur-md active:scale-[0.99] px-2.5 py-2.5 text-[11.5px] font-semibold text-neutral-800 dark:text-white transition duration-150 cursor-pointer disabled:opacity-60 disabled:cursor-not-allowed shadow-sm select-none whitespace-nowrap"
                 >
                     {/* GitHub Octocat Mark SVG */}
                     <svg className="w-4 h-4 fill-current flex-shrink-0" viewBox="0 0 24 24">

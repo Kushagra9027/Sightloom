@@ -1,4 +1,4 @@
-import React, { useMemo, useState, useCallback, useRef, useEffect } from "react";
+import React, { useMemo, useState, useCallback, useRef, useEffect, useId } from "react";
 import {
     ResponsiveContainer,
     BarChart,
@@ -154,7 +154,11 @@ export default function GradientBarChart({
 
     const computedRadius = barRadius || (isHorizontalBars ? [0, 3, 3, 0] : [3, 3, 0, 0]);
     const showSafeLabels = showValuesOnTop && data.length <= 18;
-    const gradId = useMemo(() => `hyper-bar-grad-${Math.random().toString(36).slice(2, 8)}`, []);
+    const uid = useId().replace(/:/g, "");
+    const gradId = useMemo(() => {
+        const key = `${barStartColor}-${barMidColor}-${barEndColor}-${isHorizontalBars ? "h" : "v"}`.replace(/[^a-zA-Z0-9_-]/g, "");
+        return `hyper-bar-grad-${uid}-${key}`;
+    }, [uid, barStartColor, barMidColor, barEndColor, isHorizontalBars]);
 
     const handleCopy = useCallback(async (e, label) => {
         e.stopPropagation();
@@ -413,6 +417,7 @@ export default function GradientBarChart({
                         <Tooltip content={<CustomTooltip />} cursor={{ fill: "var(--surface-hover)", opacity: 0.45 }} />
 
                         <Bar
+                            key={gradId}
                             dataKey="_plotValue"
                             fill={`url(#${gradId})`}
                             background={{ fill: "var(--surface-raised)", opacity: 0.35, radius: 4 }}
@@ -432,7 +437,7 @@ export default function GradientBarChart({
                                 const dimmed = hoveredIndex != null && !isHov;
                                 return (
                                     <Cell
-                                        key={`cell-${index}`}
+                                        key={`cell-${index}-${gradId}`}
                                         fill={isSel ? "var(--accent-hover)" : `url(#${gradId})`}
                                         opacity={dimmed ? 0.48 : 1}
                                         style={{

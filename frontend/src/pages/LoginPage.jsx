@@ -74,11 +74,12 @@ export default function LoginPage() {
                 </div>
 
                 {/* Subtle Divider */}
-                <div className="relative my-4 sm:my-5 flex items-center justify-center auth-stagger-2">
-                    <div className="w-full border-t border-neutral-300/80 dark:border-neutral-800" />
-                    <span className="absolute bg-white dark:bg-[#0B0C0E] px-3 text-[10px] sm:text-xs font-semibold tracking-wider uppercase text-neutral-500 dark:text-neutral-500">
+                <div className="my-4 sm:my-5 flex items-center gap-3 auth-stagger-2">
+                    <div className="flex-1 border-t border-neutral-300/80 dark:border-white/[0.10]" />
+                    <span className="text-[10px] sm:text-xs font-semibold tracking-wider uppercase text-neutral-500 dark:text-neutral-400 whitespace-nowrap">
                         Or continue with email
                     </span>
+                    <div className="flex-1 border-t border-neutral-300/80 dark:border-white/[0.10]" />
                 </div>
 
                 {/* Error Banner */}

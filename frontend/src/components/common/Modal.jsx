@@ -61,14 +61,21 @@ export default function Modal({
                 className="fixed inset-0 bg-black/70 backdrop-blur-sm transition-opacity duration-200 animate-fade-in"
             />
 
-            {/* Modal Card: Independent foreground layer positioned above backdrop */}
+            {/* Modal Card: Deep Frosted Obsidian Glass with Ambient Aurora Depth */}
             <div
                 onClick={(e) => e.stopPropagation()}
-                className={`relative z-10 w-full ${maxWidth} max-h-[calc(100dvh-2rem)] sm:max-h-[calc(100dvh-3rem)] rounded-2xl border border-neutral-300 dark:border-neutral-800 bg-white dark:bg-[#121319] shadow-2xl flex flex-col overflow-hidden transition-all duration-200 animate-scale-in ${className}`}
+                className={`relative z-10 w-full ${maxWidth} max-h-[calc(100dvh-2rem)] sm:max-h-[calc(100dvh-3rem)] rounded-3xl border border-neutral-200/80 dark:border-white/[0.11] bg-white/92 dark:bg-[#05070B]/84 backdrop-blur-2xl backdrop-saturate-[165%] shadow-[0_28px_84px_rgba(0,0,0,0.78),inset_0_1px_0_rgba(255,255,255,0.16)] flex flex-col overflow-hidden transition-all duration-200 animate-scale-in ${className}`}
             >
+                {/* Dynamic Multi-Tone Obsidian Background Mix */}
+                <div aria-hidden="true" className="pointer-events-none absolute inset-0 overflow-hidden z-0">
+                    <div className="obsidian-mesh-a absolute -top-24 -left-16 h-56 w-72 rounded-full bg-sky-500/[0.07] dark:bg-sky-500/[0.11] blur-[75px]" />
+                    <div className="obsidian-mesh-b absolute -bottom-24 -right-12 h-56 w-72 rounded-full bg-indigo-500/[0.06] dark:bg-violet-500/[0.10] blur-[80px]" />
+                    <span className="absolute inset-x-10 top-0 h-px bg-gradient-to-r from-transparent via-white/80 dark:via-white/25 to-transparent" />
+                </div>
+
                 {/* Modal Header */}
                 {(title || onClose) && (
-                    <div className="shrink-0 px-5 pt-5 pb-4 border-b border-neutral-200 dark:border-white/5 flex items-start justify-between gap-4">
+                    <div className="relative z-10 shrink-0 px-6 pt-5 pb-4 border-b border-neutral-200/70 dark:border-white/[0.06] flex items-start justify-between gap-4">
                         <div className="min-w-0 flex-1">
                             {title && (
                                 <h3
@@ -101,8 +108,8 @@ export default function Modal({
                     </div>
                 )}
 
-                {/* Modal Body with Internal Scrolling */}
-                <div className="flex-1 overflow-y-auto p-5 sm:p-6 overscroll-contain">
+                {/* Modal Body with Clean Scroll */}
+                <div className="flex-1 overflow-y-auto no-scrollbar p-6 overscroll-contain">
                     {children}
                 </div>
             </div>

@@ -1,4 +1,5 @@
-import React, { useState, useEffect, useRef } from "react";
+import React, { useState, useEffect, useRef, useCallback } from "react";
+import { createPortal } from "react-dom";
 import { Palette, Plus, Check, Sparkles, Pencil, Trash2, ArrowUp, ArrowDown, RotateCcw, X } from "lucide-react";
 import { usePalette } from "../../context/PaletteContext";
 import { useTheme } from "../../context/ThemeContext";
@@ -23,7 +24,26 @@ export default function PalettePopover({ onNotify }) {
     const [customName, setCustomName] = useState("");
     const [colors, setColors] = useState(["#22D3EE", "#8B5CF6", "#34D399", "#FACC15", "#FB7185"]);
     const [errorMsg, setErrorMsg] = useState("");
+    const [coords, setCoords] = useState({ top: 0, left: 0, width: 376, maxHeight: 520 });
     const containerRef = useRef(null);
+    const panelRef = useRef(null);
+
+    const updatePosition = useCallback(() => {
+        const el = containerRef.current;
+        if (!el || typeof window === "undefined") return;
+        const rect = el.getBoundingClientRect();
+        const panelWidth = Math.min(390, Math.max(300, window.innerWidth - 16));
+        const preferredLeft = rect.right - panelWidth;
+        const left = Math.max(8, Math.min(preferredLeft, window.innerWidth - panelWidth - 8));
+        const belowSpace = window.innerHeight - rect.bottom - 16;
+        const top = Math.max(8, rect.bottom + 8);
+        setCoords({
+            top,
+            left,
+            width: panelWidth,
+            maxHeight: Math.max(240, Math.min(560, belowSpace))
+        });
+    }, []);
 
     useEffect(() => {
         const onToggle = () => setOpen((v) => !v);
@@ -40,14 +60,24 @@ export default function PalettePopover({ onNotify }) {
 
     useEffect(() => {
         if (!open) return;
+        updatePosition();
         const onOutside = (e) => {
-            if (containerRef.current && !containerRef.current.contains(e.target)) {
+            const inTrigger = containerRef.current && containerRef.current.contains(e.target);
+            const inPanel = panelRef.current && panelRef.current.contains(e.target);
+            if (!inTrigger && !inPanel) {
                 setOpen(false);
             }
         };
+        const onReposition = () => updatePosition();
         document.addEventListener("mousedown", onOutside);
-        return () => document.removeEventListener("mousedown", onOutside);
-    }, [open]);
+        window.addEventListener("resize", onReposition);
+        window.addEventListener("scroll", onReposition, true);
+        return () => {
+            document.removeEventListener("mousedown", onOutside);
+            window.removeEventListener("resize", onReposition);
+            window.removeEventListener("scroll", onReposition, true);
+        };
+    }, [open, updatePosition]);
 
     const startCreate = () => {
         setEditingId(null);
@@ -115,14 +145,23 @@ export default function PalettePopover({ onNotify }) {
                 </span>
             </button>
 
-            {open && (
-                <div
-                    role="dialog"
-                    style={{ zIndex: 90 }}
-                    aria-label="Palette Engine"
-                    style={{ zIndex: 70 }}
-                    className="absolute right-0 mt-2 w-[340px] sm:w-[390px] rounded-[14px] border border-[var(--border-strong)] bg-[var(--surface-ink)] p-4 shadow-xl space-y-3"
-                >
+            {open &&
+                typeof document !== "undefined" &&
+                createPortal(
+                    <div
+                        ref={panelRef}
+                        role="dialog"
+                        aria-label="Palette Engine"
+                        style={{
+                            position: "fixed",
+                            top: `${coords.top}px`,
+                            left: `${coords.left}px`,
+                            width: `${coords.width}px`,
+                            maxHeight: `${coords.maxHeight}px`,
+                            zIndex: 9990
+                        }}
+                        className="overflow-y-auto rounded-[16px] border border-neutral-200/90 dark:border-white/[0.14] bg-white/95 dark:bg-[#07090D]/94 backdrop-blur-2xl backdrop-saturate-150 p-4 shadow-[0_24px_60px_-14px_rgba(0,0,0,0.82),inset_0_1px_0_rgba(255,255,255,0.12)] space-y-3 animate-fadeIn"
+                    >
                     <div className="flex items-center justify-between gap-2">
                         <span className="text-xs font-semibold text-[var(--text)]">Palette Engine</span>
                         <div className="flex items-center gap-2">
@@ -375,8 +414,9 @@ export default function PalettePopover({ onNotify }) {
                                 />
                             </label>
                         </div>
-                    </div>
-            )}
+                    </div>,
+                    document.body
+                )}
         </div>
     );
 }

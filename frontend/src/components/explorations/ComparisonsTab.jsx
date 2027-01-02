@@ -477,7 +477,7 @@ export default function ComparisonsTab({
                             xKey="name"
                             yKey="mean"
                             metricName="Mean Value"
-                            variant="spectrum"
+                            variant={paletteVariant}
                             layout="auto"
                             showValuesOnTop={true}
                             height={280}

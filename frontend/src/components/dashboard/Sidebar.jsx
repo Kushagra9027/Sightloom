@@ -137,10 +137,10 @@ export default function Sidebar({
                     onTabChange(item.id);
                     onCloseMobile?.();
                 }}
-                className={`relative w-full h-10 px-[10.5px] flex items-center justify-between rounded-xl text-[14.5px] font-sans tracking-[-0.01em] transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.975] cursor-pointer group overflow-hidden ${
+                className={`relative w-full h-[42px] px-3 flex items-center justify-between rounded-xl text-[14px] font-sans tracking-[-0.01em] transition-all duration-200 ease-[cubic-bezier(0.22,1,0.36,1)] active:scale-[0.98] cursor-pointer group overflow-hidden !outline-none focus-visible:ring-1 focus-visible:ring-sky-500/40 dark:focus-visible:ring-white/25 ${
                     active
-                        ? "bg-sky-50 text-sky-700 font-bold ring-1 ring-sky-200/80 dark:bg-white/[0.09] dark:text-white dark:ring-white/[0.12] shadow-xs"
-                        : "font-semibold text-neutral-700 dark:text-[#E5E7EB] hover:bg-neutral-100/90 dark:hover:bg-white/[0.06] hover:text-neutral-950 dark:hover:text-white"
+                        ? "bg-sky-50/90 text-sky-700 font-semibold border border-sky-200/80 dark:bg-white/[0.08] dark:text-white dark:border-white/[0.12] shadow-[0_2px_10px_rgba(0,0,0,0.04),inset_0_1px_0_rgba(255,255,255,0.6)] dark:shadow-[0_6px_18px_rgba(0,0,0,0.35),inset_0_1px_0_rgba(255,255,255,0.10)]"
+                        : "border border-transparent font-medium text-neutral-700 dark:text-[#D1D5DB] hover:bg-neutral-100/80 dark:hover:bg-white/[0.05] hover:text-neutral-950 dark:hover:text-white"
                 }`}
             >
                 {ripple && (
@@ -227,12 +227,11 @@ export default function Sidebar({
     const renderSidebarBody = (collapsed) => (
         <div className="flex flex-col h-full overflow-hidden select-none">
             {/* 1. Sidebar Header (Anchored Brand Logo + Smooth Collapse/Expand Control) */}
-            <div className="shrink-0 p-5 pb-3 pt-4">
+            <div className="shrink-0 px-5 pt-5 pb-4">
                 <div className="flex items-center justify-between min-h-[32px]">
                     <div className="flex items-center min-w-0 shrink-0">
                         <SightloomLogo
                             onClick={() => {
-                                onTabChange?.("overview");
                                 onCloseMobile?.();
                             }}
                             showWordmark={!collapsed}
@@ -304,10 +303,10 @@ export default function Sidebar({
             {/* 2. Static Navigation Section (Zero horizontal icon jump on collapse/expand) */}
             <nav
                 aria-label="Sidebar navigation"
-                className="flex-1 overflow-hidden px-4 py-1.5 min-h-0 flex flex-col"
+                className="flex-1 overflow-y-auto no-scrollbar px-4 py-2 min-h-0 flex flex-col"
             >
                 {/* Primary Workspace Navigation */}
-                <div className="space-y-1">
+                <div className="space-y-1.5">
                     <div
                         aria-hidden={collapsed}
                         className={`grid transition-[grid-template-rows,opacity] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] ${
@@ -317,7 +316,7 @@ export default function Sidebar({
                         }`}
                     >
                         <div className="min-h-0 overflow-hidden">
-                            <div className="text-[11px] font-bold uppercase tracking-[0.08em] text-neutral-500 dark:text-[#8E96A4] px-[10.5px] pb-1.5 whitespace-nowrap">
+                            <div className="text-[10.5px] font-bold uppercase tracking-[0.10em] text-neutral-500 dark:text-[#8E96A4] px-3 pb-2 whitespace-nowrap">
                                 Platform
                             </div>
                         </div>
@@ -444,12 +443,12 @@ export default function Sidebar({
                             </div>
                         </div>
 
-                        <div className="my-3 mx-2 border-t border-neutral-200/80 dark:border-white/[0.08]" />
+                        <div className="my-4 mx-2 border-t border-neutral-200/80 dark:border-white/[0.07]" />
                     </div>
                 </div>
 
                 {/* Secondary / Utility Navigation */}
-                <div className="space-y-1">
+                <div className="space-y-1.5 pb-4">
                     {utilityNavItems.map((item) => renderNavButton(item, !collapsed))}
                 </div>
             </nav>
@@ -460,8 +459,8 @@ export default function Sidebar({
         <>
             {/* Desktop Fixed/Sticky Viewport-Height Static Sidebar */}
             <aside
-                className={`hidden md:flex shrink-0 h-screen h-[100dvh] sticky top-0 border-r border-neutral-200/80 dark:border-white/[0.08] bg-white dark:bg-[#08090B] flex-col transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] z-20 overflow-hidden ${
-                    isCollapsed ? "w-[72px]" : "w-[264px]"
+                className={`hidden md:flex shrink-0 h-screen h-[100dvh] sticky top-0 border-r border-neutral-200/70 dark:border-white/[0.07] bg-white/75 dark:bg-[#07080C]/78 backdrop-blur-2xl backdrop-saturate-150 flex-col transition-[width] duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] z-20 overflow-hidden ${
+                    isCollapsed ? "w-[74px]" : "w-[272px]"
                 }`}
             >
                 {renderSidebarBody(isCollapsed)}
@@ -477,11 +476,11 @@ export default function Sidebar({
                     {/* Backdrop */}
                     <div
                         onClick={onCloseMobile}
-                        className="fixed inset-0 bg-black/60 backdrop-blur-sm transition-opacity"
+                        className="fixed inset-0 bg-black/65 backdrop-blur-sm transition-opacity"
                     />
 
                     {/* Drawer Panel */}
-                    <div className="relative w-72 max-w-[85vw] h-full bg-white dark:bg-[#08090B] border-r border-neutral-200 dark:border-white/[0.08] shadow-2xl flex flex-col z-10 animate-slide-in">
+                    <div className="relative w-72 max-w-[85vw] h-full bg-white/88 dark:bg-[#07080C]/90 backdrop-blur-2xl border-r border-neutral-200/80 dark:border-white/[0.08] shadow-2xl flex flex-col z-10 animate-slide-in">
                         {renderSidebarBody(false)}
                     </div>
                 </div>

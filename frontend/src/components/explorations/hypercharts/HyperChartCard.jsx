@@ -269,7 +269,7 @@ export default function HyperChartCard({
         </div>
     );
 
-    const ActionBar = () => (
+    const ActionBar = ({ inModal = false }) => (
         <div className="flex items-center gap-1.5 shrink-0">
             <SegmentedControl
                 size="sm"
@@ -293,9 +293,11 @@ export default function HyperChartCard({
                 </IconButton>
             )}
 
-            <IconButton label="Expand chart view" size="sm" onClick={() => setIsExpanded(true)}>
-                <Maximize2 size={16} strokeWidth={1.5} />
-            </IconButton>
+            {!inModal && (
+                <IconButton label="Expand chart view" size="sm" onClick={() => setIsExpanded(true)}>
+                    <Maximize2 size={16} strokeWidth={1.5} />
+                </IconButton>
+            )}
         </div>
     );
 
@@ -368,14 +370,14 @@ export default function HyperChartCard({
             {isExpanded && typeof document !== "undefined" && createPortal(
                 <div
                     style={{ zIndex: 9999 }}
-                    className="modal-backdrop-in fixed inset-0 bg-black/65 backdrop-blur-[6px] flex items-center justify-center p-4 sm:p-8"
+                    className="modal-backdrop-in fixed inset-0 bg-black/70 backdrop-blur-[8px] flex items-center justify-center p-3 sm:p-6"
                     onClick={() => setIsExpanded(false)}
                 >
                     <div
-                        className="modal-glass-in w-full max-w-6xl rounded-[24px] border border-white/60 dark:border-white/[0.10] bg-white/92 dark:bg-[rgba(10,13,20,0.88)] backdrop-blur-[28px] backdrop-saturate-[180%] shadow-[0_32px_84px_rgba(0,0,0,0.56),inset_0_1px_0_rgba(255,255,255,0.14)] p-6 flex flex-col max-h-[92vh] overflow-hidden"
+                        className="modal-glass-in w-full max-w-6xl rounded-[24px] border border-neutral-200/80 dark:border-white/[0.12] bg-white/95 dark:bg-[#050609]/92 backdrop-blur-[28px] backdrop-saturate-[180%] shadow-[0_32px_84px_rgba(0,0,0,0.72),inset_0_1px_0_rgba(255,255,255,0.14)] p-5 sm:p-6 flex flex-col max-h-[90vh] overflow-hidden"
                         onClick={(e) => e.stopPropagation()}
                     >
-                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4 pb-4 border-b border-[var(--border)] mb-4 shrink-0">
+                        <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3.5 border-b border-neutral-200/70 dark:border-white/[0.08] mb-3.5 shrink-0">
                             <div>
                                 <h3 className="font-sans text-base font-semibold text-[var(--text)]">
                                     {title}
@@ -385,19 +387,19 @@ export default function HyperChartCard({
                                 )}
                             </div>
                             <div className="flex items-center gap-2 shrink-0">
-                                <ActionBar />
+                                <ActionBar inModal />
                                 <IconButton label="Close expanded view" size="sm" onClick={() => setIsExpanded(false)}>
                                     <X size={16} strokeWidth={1.5} />
                                 </IconButton>
                             </div>
                         </div>
-                        <div className="flex-1 w-full overflow-y-auto min-h-0">
+                        <div className="flex-1 w-full overflow-y-auto no-scrollbar min-h-0">
                             {viewMode === "chart" ? (
-                                <div className="w-full h-full min-h-[460px] flex flex-col justify-start">
+                                <div className="w-full h-[min(60vh,480px)] min-h-[300px] flex flex-col justify-center">
                                     {children}
                                 </div>
                             ) : (
-                                renderTableView("h-[520px]")
+                                renderTableView("h-[min(60vh,480px)]")
                             )}
                         </div>
                     </div>

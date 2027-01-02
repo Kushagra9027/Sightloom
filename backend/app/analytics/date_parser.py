@@ -7,6 +7,7 @@ predictions agree on every single row.
 from __future__ import annotations
 
 import re
+import warnings
 from typing import Optional, Tuple
 
 import pandas as pd
@@ -136,17 +137,27 @@ def parse_dates_smart(series: pd.Series) -> Tuple[pd.Series, Optional[str]]:
         except Exception:
             continue
 
-    # 4. Fallback: compare dayfirst=False vs dayfirst=True across a larger sample (up to 500)
-    sample_eval = str_s.head(500)
-    p_mdy = pd.to_datetime(sample_eval, errors="coerce", dayfirst=False)
-    p_dmy = pd.to_datetime(sample_eval, errors="coerce", dayfirst=True)
-    r_mdy = float(p_mdy.notna().mean())
-    r_dmy = float(p_dmy.notna().mean())
+    # 4. Fallback: pre-probe a small 25-row sample cleanly to reject non-dates fast
+    probe = str_s.head(25)
+    with warnings.catch_warnings():
+        warnings.simplefilter("ignore", UserWarning)
+        p_probe = pd.to_datetime(probe, errors="coerce", dayfirst=False)
+        if float(p_probe.notna().mean()) < 0.45:
+            p_probe_dmy = pd.to_datetime(probe, errors="coerce", dayfirst=True)
+            if float(p_probe_dmy.notna().mean()) < 0.45:
+                return pd.Series(pd.NaT, index=series.index), None
 
-    use_dayfirst = r_dmy > r_mdy
-    best_ratio = max(r_mdy, r_dmy)
-    if best_ratio >= 0.75:
-        full = pd.to_datetime(series, errors="coerce", dayfirst=use_dayfirst)
-        return full, ("dayfirst" if use_dayfirst else "monthfirst")
+        # Compare dayfirst=False vs dayfirst=True across a larger sample (up to 500)
+        sample_eval = str_s.head(500)
+        p_mdy = pd.to_datetime(sample_eval, errors="coerce", dayfirst=False)
+        p_dmy = pd.to_datetime(sample_eval, errors="coerce", dayfirst=True)
+        r_mdy = float(p_mdy.notna().mean())
+        r_dmy = float(p_dmy.notna().mean())
+
+        use_dayfirst = r_dmy > r_mdy
+        best_ratio = max(r_mdy, r_dmy)
+        if best_ratio >= 0.75:
+            full = pd.to_datetime(series, errors="coerce", dayfirst=use_dayfirst)
+            return full, ("dayfirst" if use_dayfirst else "monthfirst")
 
     return pd.Series(pd.NaT, index=series.index), None

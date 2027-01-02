@@ -10,7 +10,7 @@ PLAN_LIMITS: Dict[str, Dict[str, Any]] = {
     "free": {
         "name": "Free",
         "datasets": 3,
-        "upload_mb": 25,
+        "upload_mb": 100,
         "rows": 50_000,
         "ai_questions_per_day": 20,
         "prediction_jobs_per_month": 5,
@@ -21,7 +21,7 @@ PLAN_LIMITS: Dict[str, Dict[str, Any]] = {
     "pro": {
         "name": "Pro",
         "datasets": 50,
-        "upload_mb": 100,
+        "upload_mb": 250,
         "rows": 5_000_000,
         "ai_questions_per_day": 500,
         "prediction_jobs_per_month": 200,
@@ -32,7 +32,7 @@ PLAN_LIMITS: Dict[str, Dict[str, Any]] = {
     "team": {
         "name": "Team",
         "datasets": 250,
-        "upload_mb": 250,
+        "upload_mb": 500,
         "rows": 10_000_000,
         "ai_questions_per_day": 2_000,
         "prediction_jobs_per_month": 1_000,

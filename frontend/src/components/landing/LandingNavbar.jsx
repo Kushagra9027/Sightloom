@@ -58,64 +58,68 @@ export default function LandingNavbar({ onScrollToTop, onScrollToSection }) {
 
     return (
         <header
-            className={`sticky top-0 z-40 w-full transition-all duration-300 ${
+            className={`sticky top-0 z-40 w-full transition-colors duration-200 ${
                 scrolled
-                    ? "bg-white/85 dark:bg-[#09090B]/85 backdrop-blur-md border-b border-neutral-200/80 dark:border-neutral-800/80 shadow-sm"
-                    : "bg-white/50 dark:bg-[#09090B]/50 backdrop-blur-sm border-b border-transparent"
+                    ? "bg-white/92 dark:bg-[#05080E]/92 border-b border-neutral-200/70 dark:border-white/[0.07] shadow-[0_8px_24px_rgba(0,0,0,0.04)] dark:shadow-[0_12px_28px_rgba(0,0,0,0.32)]"
+                    : "bg-transparent border-b border-transparent"
             }`}
         >
-            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 sm:h-20 flex items-center justify-between gap-4">
+            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 sm:h-20 flex items-center justify-between md:grid md:grid-cols-[1fr_auto_1fr] gap-2 sm:gap-4">
                 {/* Left: Brand Logo & Wordmark */}
-                <SightloomLogo
-                    size="default"
-                    onClick={handleLogoClick}
-                    className="py-1 px-1.5 -ml-1.5"
-                    ariaLabel="Sightloom - Return to top"
-                />
+                <div className="md:justify-self-start flex items-center">
+                    <SightloomLogo
+                        size="default"
+                        onClick={handleLogoClick}
+                        className="py-1 px-1 -ml-1 sm:px-1.5 sm:-ml-1.5 scale-[0.88] sm:scale-100 origin-left"
+                        ariaLabel="Sightloom - Return to top"
+                    />
+                </div>
 
-                {/* Center: Editorial Navigation Links (Desktop) */}
-                <nav className="hidden md:flex items-center gap-1 lg:gap-2 px-3 py-1.5 rounded-full border border-neutral-200/60 dark:border-neutral-800/80 bg-neutral-100/50 dark:bg-[#121319]/60 backdrop-blur-md text-xs font-medium text-neutral-600 dark:text-neutral-300">
+                {/* Center: True-Centered Unboxed Editorial Navigation Links (Desktop) */}
+                <nav className="hidden md:flex md:justify-self-center items-center gap-1 lg:gap-2 text-xs font-medium text-neutral-600 dark:text-neutral-300 shrink-0">
                     <button
                         type="button"
                         onClick={() => handleNavClick("product")}
-                        className="px-3 py-1.5 rounded-full hover:text-neutral-900 dark:hover:text-white hover:bg-white dark:hover:bg-neutral-800/80 transition cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
+                        className="whitespace-nowrap px-3.5 py-2 rounded-xl hover:text-neutral-950 dark:hover:text-white hover:bg-neutral-950/[0.04] dark:hover:bg-white/[0.06] transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
                     >
                         Product
                     </button>
                     <button
                         type="button"
                         onClick={() => handleNavClick("capabilities")}
-                        className="px-3 py-1.5 rounded-full hover:text-neutral-900 dark:hover:text-white hover:bg-white dark:hover:bg-neutral-800/80 transition cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
+                        className="whitespace-nowrap px-3.5 py-2 rounded-xl hover:text-neutral-950 dark:hover:text-white hover:bg-neutral-950/[0.04] dark:hover:bg-white/[0.06] transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
                     >
                         Features
                     </button>
                     <button
                         type="button"
                         onClick={() => handleNavClick("how-it-works")}
-                        className="px-3 py-1.5 rounded-full hover:text-neutral-900 dark:hover:text-white hover:bg-white dark:hover:bg-neutral-800/80 transition cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
+                        className="whitespace-nowrap px-3.5 py-2 rounded-xl hover:text-neutral-950 dark:hover:text-white hover:bg-neutral-950/[0.04] dark:hover:bg-white/[0.06] transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
                     >
                         How it works
                     </button>
                     <button
                         type="button"
                         onClick={() => handleNavClick("about")}
-                        className="px-3 py-1.5 rounded-full hover:text-neutral-900 dark:hover:text-white hover:bg-white dark:hover:bg-neutral-800/80 transition cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-violet-500"
+                        className="whitespace-nowrap px-3.5 py-2 rounded-xl hover:text-neutral-950 dark:hover:text-white hover:bg-neutral-950/[0.04] dark:hover:bg-white/[0.06] transition-colors cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-sky-500"
                     >
                         About
                     </button>
                 </nav>
 
                 {/* Right: Actions, Theme Toggle & Auth Buttons */}
-                <div className="flex items-center gap-2 sm:gap-3">
-                    <AuthThemeToggle className="scale-90 sm:scale-100" />
+                <div className="md:justify-self-end flex items-center gap-2 sm:gap-3 shrink-0">
+                    <div className="hidden sm:inline-flex">
+                        <AuthThemeToggle />
+                    </div>
 
                     {isAuthenticated ? (
                         <button
                             type="button"
                             onClick={() => navigate("/dashboard")}
-                            className="inline-flex items-center gap-2 rounded-xl bg-neutral-900 dark:bg-white text-white dark:text-neutral-900 px-3.5 sm:px-4 py-2 text-xs font-semibold hover:bg-neutral-800 dark:hover:bg-neutral-100 transition shadow-sm cursor-pointer"
+                            className="whitespace-nowrap inline-flex items-center gap-1.5 sm:gap-2 rounded-xl bg-neutral-900 dark:bg-white text-white dark:text-neutral-900 px-2.5 sm:px-4 py-1.5 sm:py-2 text-[11px] sm:text-xs font-semibold hover:bg-neutral-800 dark:hover:bg-neutral-100 transition-colors shadow-sm cursor-pointer"
                         >
-                            <LayoutDashboard className="w-3.5 h-3.5" />
+                            <LayoutDashboard className="w-3.5 h-3.5 shrink-0" />
                             <span>Workspace</span>
                         </button>
                     ) : (
@@ -123,17 +127,17 @@ export default function LandingNavbar({ onScrollToTop, onScrollToSection }) {
                             <button
                                 type="button"
                                 onClick={() => navigate("/login")}
-                                className="hidden sm:inline-flex items-center rounded-xl px-3 sm:px-3.5 py-2 text-xs font-semibold text-neutral-700 dark:text-neutral-200 hover:text-neutral-950 dark:hover:text-white hover:bg-neutral-100 dark:hover:bg-neutral-800/60 transition cursor-pointer"
+                                className="whitespace-nowrap hidden sm:inline-flex items-center rounded-xl px-3 sm:px-3.5 py-2 text-xs font-semibold text-neutral-700 dark:text-neutral-200 hover:text-neutral-950 dark:hover:text-white hover:bg-neutral-200/60 dark:hover:bg-white/[0.08] transition-colors cursor-pointer"
                             >
                                 Sign in
                             </button>
                             <button
                                 type="button"
                                 onClick={() => navigate("/signup")}
-                                className="inline-flex items-center gap-1.5 rounded-xl bg-neutral-950 dark:bg-white text-white dark:text-neutral-950 px-3.5 sm:px-4 py-2 text-xs font-semibold hover:bg-neutral-800 dark:hover:bg-neutral-100 active:scale-[0.98] transition shadow-sm cursor-pointer"
+                                className="whitespace-nowrap inline-flex items-center gap-1.5 rounded-xl bg-neutral-950 dark:bg-white text-white dark:text-neutral-950 px-3 sm:px-4 py-1.5 sm:py-2 text-[11px] sm:text-xs font-semibold hover:bg-neutral-800 dark:hover:bg-neutral-100 active:scale-[0.98] transition-[transform,background-color] shadow-sm cursor-pointer"
                             >
                                 <span>Get started</span>
-                                <ArrowRight className="w-3.5 h-3.5 hidden sm:inline-block" />
+                                <ArrowRight className="w-3.5 h-3.5 hidden sm:inline-block shrink-0" />
                             </button>
                         </>
                     )}
@@ -182,6 +186,11 @@ export default function LandingNavbar({ onScrollToTop, onScrollToSection }) {
                         >
                             About Sightloom
                         </button>
+                    </div>
+
+                    <div className="pt-2 border-t border-neutral-200/80 dark:border-neutral-800 flex items-center justify-between px-3">
+                        <span className="text-xs font-medium text-neutral-600 dark:text-neutral-400">Theme</span>
+                        <AuthThemeToggle className="scale-90 origin-right" />
                     </div>
 
                     {!isAuthenticated && (

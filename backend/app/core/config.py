@@ -75,7 +75,7 @@ class Settings(BaseSettings):
     S3_SECRET_ACCESS_KEY: Optional[str] = None
 
     # Processing & Ingestion Bounds
-    MAX_UPLOAD_SIZE_BYTES: int = 25 * 1024 * 1024  # 25 MB
+    MAX_UPLOAD_SIZE_BYTES: int = 100 * 1024 * 1024  # 100 MB
     MAX_DATASET_ROWS: int = 1_000_000
     MAX_DATASET_COLUMNS: int = 1_000
     ALLOWED_EXTENSIONS: List[str] = [".csv", ".tsv", ".xlsx", ".xls", ".json", ".parquet"]

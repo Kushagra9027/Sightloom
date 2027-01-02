@@ -6,9 +6,9 @@ import {
     Sparkles, 
     Play, 
     Pause,
-    CheckCircle2,
     ChevronRight
 } from "lucide-react";
+import { RevealBlock } from "./LandingMotion";
 import {
     ResponsiveContainer,
     ComposedChart,
@@ -119,7 +119,9 @@ export default function DataShowcaseSection() {
     const animFrameRef = useRef(null);
 
     // Scenario state compatibility: revenue, churn, efficiency
-    const [selectedMetric, setSelectedMetric] = useState("revenue");
+    const [selectedMetric] = useState("revenue");
+    const [hoveredCorr, setHoveredCorr] = useState(null);
+    const [selectedRowIdx, setSelectedRowIdx] = useState(0);
 
     // Detect prefers-reduced-motion
     useEffect(() => {
@@ -172,17 +174,17 @@ export default function DataShowcaseSection() {
 
         const tick = (now) => {
             const elapsed = now - startTimeRef.current;
-            const pct = Math.min((elapsed / STAGE_DURATION) * 100, 100);
+            const scale = Math.min(elapsed / STAGE_DURATION, 1);
 
             if (progressRef.current) {
-                progressRef.current.style.width = `${pct}%`;
+                progressRef.current.style.transform = `scaleX(${scale})`;
             }
 
             if (elapsed >= STAGE_DURATION) {
                 pausedElapsedRef.current = 0;
                 startTimeRef.current = performance.now();
                 if (progressRef.current) {
-                    progressRef.current.style.width = "0%";
+                    progressRef.current.style.transform = "scaleX(0)";
                 }
                 setActiveStage((prev) => (prev + 1) % 3);
             } else {
@@ -209,7 +211,7 @@ export default function DataShowcaseSection() {
         pausedElapsedRef.current = 0;
         startTimeRef.current = performance.now();
         if (progressRef.current) {
-            progressRef.current.style.width = "0%";
+            progressRef.current.style.transform = "scaleX(0)";
         }
         setActiveStage(idx);
     }, []);
@@ -309,10 +311,14 @@ export default function DataShowcaseSection() {
         <section 
             id="product" 
             ref={sectionRef}
-            className={`py-8 sm:py-12 lg:py-14 border-t transition-colors scroll-mt-20 sm:scroll-mt-24 select-none font-sans ${
-                isDark ? "bg-[#090B0E] border-[#252B34] text-[#F3F4F6]" : "bg-white border-neutral-200 text-[#0F172A]"
+            className={`relative py-12 sm:py-16 lg:py-20 transition-colors scroll-mt-20 sm:scroll-mt-24 select-none font-sans bg-transparent ${
+                isDark ? "text-[#F3F4F6]" : "text-[#0F172A]"
             }`}
         >
+            {/* Subtle Atmospheric Section Hairline */}
+            <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 mb-10 sm:mb-12" aria-hidden="true">
+                <div className="h-px w-full bg-gradient-to-r from-transparent via-neutral-300/70 dark:via-white/[0.08] to-transparent" />
+            </div>
             {/* Scoped High-Performance CSS Animations (Zero external dependencies) */}
             <style>{`
                 @keyframes sightloomRowFade {
@@ -364,15 +370,16 @@ export default function DataShowcaseSection() {
 
             <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8">
                 {/* 38% / 62% Desktop Split Layout */}
-                <div className="flex flex-col lg:flex-row items-center gap-10 lg:gap-14">
+                <RevealBlock className="flex flex-col lg:flex-row items-center gap-10 lg:gap-14">
                     
                     {/* LEFT SIDE: Editorial Content (38% Desktop Width) */}
                     <div className="w-full lg:w-[38%] space-y-7">
                         <div className="space-y-3">
-                            <span className="text-xs font-mono font-medium tracking-widest text-neutral-400 dark:text-neutral-500 uppercase">
-                                THE SIGHTLOOM EXPERIENCE
-                            </span>
-                            <h2 className="text-3xl sm:text-4xl lg:text-[40px] font-bold tracking-tight text-neutral-900 dark:text-[#F3F4F6] leading-[1.12]">
+                            <div className="inline-flex items-center gap-2 text-xs font-mono font-medium tracking-widest text-neutral-500 dark:text-neutral-400 uppercase">
+                                <span className="w-1.5 h-1.5 rounded-full bg-sky-500" />
+                                <span>THE SIGHTLOOM EXPERIENCE</span>
+                            </div>
+                            <h2 className="text-3xl sm:text-4xl lg:text-[40px] font-bold tracking-tight text-neutral-950 dark:text-[#F3F4F6] leading-[1.12]">
                                 Understand your data.<br />Discover what matters.
                             </h2>
                             <p className="text-sm sm:text-base text-neutral-600 dark:text-[#929BA9] leading-relaxed pt-1">
@@ -389,7 +396,7 @@ export default function DataShowcaseSection() {
                                         key={stg.id}
                                         onClick={() => handleSelectStage(stg.id)}
                                         className={`space-y-1 transition-all duration-200 cursor-pointer ${
-                                            stg.id > 0 ? "border-t border-neutral-100 dark:border-neutral-800/80 pt-3" : ""
+                                            stg.id > 0 ? "border-t border-neutral-200/70 dark:border-white/[0.06] pt-3" : ""
                                         }`}
                                     >
                                         <div className="flex items-center gap-2">
@@ -428,27 +435,26 @@ export default function DataShowcaseSection() {
 
                     {/* RIGHT SIDE: Immersive Product Visual (62% Desktop Width) */}
                     <div className="w-full lg:w-[62%] relative">
-                        {/* Preview Shell Container with Shared Rigid Dimensions Across All Stages */}
-                        <div className="relative w-full h-[375px] sm:h-[385px] min-h-[375px] max-h-[375px] sm:min-h-[385px] sm:max-h-[385px] rounded-2xl isolation-auto lg:isolation-isolate">
-                            
-                            {/* Layer C — Diffused Outer Glow: Duplicated rotating highlight extending softly outside the frame */}
-                            <div 
-                                className="absolute inset-0 rounded-2xl pointer-events-none overflow-visible z-0" 
-                                aria-hidden="true"
-                            >
-                                <div 
-                                    className="absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 w-[220%] aspect-square animate-perimeter-orbit pointer-events-none filter blur-2xl sm:blur-3xl opacity-75 dark:opacity-55"
-                                    style={{ background: PERIMETER_CONIC_HIGHLIGHT }}
-                                />
-                            </div>
+                        {/* Diffused Zero-Edge Soft Radial Aura Behind Card (fades 100% to transparent before edges — zero rectangular box) */}
+                        <div
+                            className="pointer-events-none absolute -inset-24 z-0"
+                            aria-hidden="true"
+                            style={{
+                                background: isDark
+                                    ? "radial-gradient(ellipse 54% 48% at 32% 35%, rgba(134, 234, 197, 0.12) 0%, transparent 68%), radial-gradient(ellipse 54% 48% at 70% 65%, rgba(99, 179, 255, 0.14) 0%, transparent 68%)"
+                                    : "radial-gradient(ellipse 54% 48% at 32% 35%, rgba(134, 234, 197, 0.22) 0%, transparent 68%), radial-gradient(ellipse 54% 48% at 70% 65%, rgba(147, 197, 253, 0.24) 0%, transparent 68%)"
+                            }}
+                        />
 
-                            {/* Large Product Demonstration Window (Shared Rigid Shell - Identical Dimensions for All Stages) */}
-                            <div className={`relative z-10 w-full h-full rounded-2xl overflow-hidden flex flex-col justify-between select-none shadow-xl shadow-neutral-900/5 dark:shadow-2xl dark:shadow-black/40 border transition-colors duration-300 ${
-                                isDark ? "bg-[#12161C] border-[#252B34]/80 text-[#F3F4F6]" : "bg-white border-neutral-200 text-neutral-900"
+                        {/* Preview Shell Container with Matched rounded-3xl Radius */}
+                        <div className="relative w-full h-[375px] sm:h-[385px] min-h-[375px] max-h-[375px] sm:min-h-[385px] sm:max-h-[385px] rounded-3xl isolation-auto lg:isolation-isolate">
+                            {/* Large Product Demonstration Window (Matched rounded-3xl + Clean Glass Depth) */}
+                            <div className={`relative z-10 w-full h-full rounded-3xl overflow-hidden flex flex-col justify-between select-none shadow-[0_20px_56px_rgba(15,23,42,0.08)] dark:shadow-[0_24px_60px_rgba(0,0,0,0.48)] border transition-colors duration-200 ${
+                                isDark ? "bg-[#090D16]/90 border-white/[0.09] text-[#F3F4F6]" : "bg-white/92 border-neutral-200/80 text-neutral-900"
                             }`}>
                             {/* Window Header Bar: Connected Stage Navigation Tabs */}
                             <div className={`h-10 shrink-0 px-4 sm:px-5 border-b flex items-center justify-between gap-3 text-xs select-none ${
-                                isDark ? "bg-[#161B22] border-[#252B34]" : "bg-neutral-50 border-neutral-200"
+                                isDark ? "bg-white/[0.03] border-white/[0.07]" : "bg-white/60 border-neutral-200/70"
                             }`}>
                                 <div className="flex items-center gap-1.5">
                                     {stages.map((stg) => {
@@ -497,18 +503,18 @@ export default function DataShowcaseSection() {
                                 </div>
                             </div>
 
-                            {/* Subtle Progress Bar (Zero react re-renders via ref) */}
+                            {/* Subtle Progress Bar (Zero layout reflow via scaleX) */}
                             <div className="w-full h-0.5 shrink-0 bg-neutral-200/50 dark:bg-neutral-800/50 overflow-hidden">
                                 <div 
                                     ref={progressRef}
-                                    className="h-full bg-[#438BFA] transition-none"
-                                    style={{ width: "0%" }}
+                                    className="w-full h-full bg-[#438BFA] origin-left will-change-transform"
+                                    style={{ transform: "scaleX(0)" }}
                                 />
                             </div>
 
                             {/* Breadcrumb Navigation Bar (Antigravity IDE Signature Detail) */}
                             <div className={`h-7 shrink-0 px-4 border-b flex items-center gap-1.5 text-[11px] font-mono select-none ${
-                                isDark ? "bg-[#141820]/60 border-[#252B34] text-neutral-400" : "bg-neutral-50/70 border-neutral-200/80 text-neutral-500"
+                                isDark ? "bg-white/[0.015] border-white/[0.06] text-neutral-400" : "bg-neutral-50/50 border-neutral-200/60 text-neutral-500"
                             }`}>
                                 <span className="hover:underline cursor-pointer">workspace</span>
                                 <ChevronRight className="w-3 h-3 text-neutral-400" />
@@ -523,7 +529,7 @@ export default function DataShowcaseSection() {
                             <div className="flex-1 min-h-0 flex overflow-hidden">
                                 {/* Left Slim Activity Rail (Mirroring Antigravity IDE) */}
                                 <div className={`hidden sm:flex w-9 shrink-0 h-full border-r flex-col items-center py-2.5 gap-2.5 select-none ${
-                                    isDark ? "bg-[#141820]/50 border-[#252B34]" : "bg-neutral-50/60 border-neutral-200"
+                                    isDark ? "bg-white/[0.02] border-white/[0.06]" : "bg-neutral-50/40 border-neutral-200/60"
                                 }`}>
                                     <button 
                                         type="button" 
@@ -618,15 +624,19 @@ export default function DataShowcaseSection() {
                                                         <div className="text-right">Signal</div>
                                                     </div>
 
-                                                    {/* Table Rows Populating Progressively */}
+                                                    {/* Table Rows Populating Progressively (Click or Hover to Inspect Row) */}
                                                     <div className="divide-y divide-neutral-200/70 dark:divide-[#252B34]/70">
-                                                        {DEMO_FIXTURE.tableRows.map((row, rIdx) => (
+                                                        {DEMO_FIXTURE.tableRows.map((row, rIdx) => {
+                                                            const isRowSelected = selectedRowIdx === rIdx;
+                                                            return (
                                                             <div 
-                                                                key={rIdx} 
+                                                                key={rIdx}
+                                                                onClick={() => setSelectedRowIdx(rIdx)}
+                                                                onMouseEnter={() => setSelectedRowIdx(rIdx)}
                                                                 style={{ animationDelay: `${rIdx * 70}ms` }}
-                                                                className={`grid grid-cols-5 px-3 py-1 items-center font-mono text-[11px] animate-sightloom-row ${
-                                                                    rIdx === 0 
-                                                                        ? isDark ? "bg-[#438BFA]/10 text-[#F3F4F6]" : "bg-blue-50/70 text-blue-950 font-medium" 
+                                                                className={`grid grid-cols-5 px-3 py-1 items-center font-mono text-[11px] animate-sightloom-row cursor-pointer transition-colors ${
+                                                                    isRowSelected 
+                                                                        ? isDark ? "bg-[#438BFA]/15 text-[#F3F4F6]" : "bg-blue-50/90 text-blue-950 font-medium" 
                                                                         : isDark ? "text-neutral-300 hover:bg-neutral-800/30" : "text-neutral-700 hover:bg-neutral-100/50"
                                                                 }`}
                                                             >
@@ -646,7 +656,8 @@ export default function DataShowcaseSection() {
                                                                     </span>
                                                                 </div>
                                                             </div>
-                                                        ))}
+                                                            );
+                                                        })}
                                                     </div>
                                                 </div>
 
@@ -686,8 +697,10 @@ export default function DataShowcaseSection() {
                                                                 Pairwise Pearson Correlation (r)
                                                             </span>
                                                         </div>
-                                                        <span className="text-[10px] font-mono text-[#438BFA] bg-[#438BFA]/10 px-2 py-0.5 rounded border border-[#438BFA]/20">
-                                                            Key Relationship: Margin ↔ Yield (+0.82)
+                                                        <span className="text-[10px] font-mono text-[#438BFA] bg-[#438BFA]/10 px-2 py-0.5 rounded border border-[#438BFA]/20 transition-all">
+                                                            {hoveredCorr
+                                                                ? `${hoveredCorr.a} ↔ ${hoveredCorr.b} (r = ${hoveredCorr.val > 0 ? "+" : ""}${hoveredCorr.val.toFixed(2)})`
+                                                                : "Key Relationship: Margin ↔ Yield (+0.82)"}
                                                         </span>
                                                     </div>
 
@@ -705,11 +718,18 @@ export default function DataShowcaseSection() {
                                                                 </div>
                                                                 {row.map((val, cIdx) => {
                                                                     const isKeyRelationship = (rIdx === 0 && cIdx === 1) || (rIdx === 1 && cIdx === 0);
+                                                                    const varA = DEMO_FIXTURE.correlation.vars[rIdx];
+                                                                    const varB = DEMO_FIXTURE.correlation.vars[cIdx];
+                                                                    const isCellHovered = hoveredCorr && hoveredCorr.r === rIdx && hoveredCorr.c === cIdx;
                                                                     return (
                                                                         <div
                                                                             key={cIdx}
+                                                                            onMouseEnter={() => setHoveredCorr({ r: rIdx, c: cIdx, a: varA, b: varB, val })}
+                                                                            onMouseLeave={() => setHoveredCorr(null)}
                                                                             style={{ animationDelay: `${(rIdx * 4 + cIdx) * 35}ms` }}
-                                                                            className={`h-5 sm:h-5.5 flex items-center justify-center rounded border text-[10.5px] font-medium animate-sightloom-cell transition-all duration-300 ${
+                                                                            className={`h-5 sm:h-5.5 flex items-center justify-center rounded border text-[10.5px] font-medium animate-sightloom-cell transition-all duration-200 cursor-pointer ${
+                                                                                isCellHovered ? "scale-[1.04] ring-1 ring-sky-400 " : ""
+                                                                            }${
                                                                                 val === 1.0
                                                                                     ? isDark ? "bg-[#1E232E] text-neutral-400 border-neutral-700/60" : "bg-neutral-100 text-neutral-500 border-neutral-200"
                                                                                     : val > 0.7
@@ -915,22 +935,20 @@ export default function DataShowcaseSection() {
                                     </div>
                                 </div>
                             </div>
+                            </div>
 
-                            {/* Layer A — Subtle Stationary Base Illumination: Faint multicoloured illumination visible on all 4 edges */}
+                            {/* Layer A — Matched rounded-3xl Subtle Stationary Border Illumination */}
                             <div 
-                                className="absolute inset-0 rounded-2xl pointer-events-none z-20 sightloom-masked-border-ring overflow-hidden"
+                                className="absolute inset-0 rounded-3xl pointer-events-none z-20 sightloom-masked-border-ring overflow-hidden opacity-75"
                                 style={{
                                     background: isDark ? PERIMETER_BASE_GRADIENT_DARK : PERIMETER_BASE_GRADIENT_LIGHT
                                 }}
                                 aria-hidden="true"
                             />
 
-                            {/* Layer B — Moving Perimeter Highlight: Multicoloured highlight continuously travelling around the 360° border ring */}
+                            {/* Layer B — Matched rounded-3xl Smooth Moving Edge Sweep */}
                             <div 
-                                className="absolute inset-0 rounded-2xl pointer-events-none z-25 sightloom-masked-border-ring overflow-hidden"
-                                style={{
-                                    filter: "drop-shadow(0 0 3px rgba(165, 201, 255, 0.45))"
-                                }}
+                                className="absolute inset-0 rounded-3xl pointer-events-none z-25 sightloom-masked-border-ring overflow-hidden"
                                 aria-hidden="true"
                             >
                                 <div 
@@ -940,9 +958,8 @@ export default function DataShowcaseSection() {
                             </div>
                         </div>
                     </div>
-                </div>
+                </RevealBlock>
             </div>
-        </div>
-    </section>
+        </section>
 );
 }

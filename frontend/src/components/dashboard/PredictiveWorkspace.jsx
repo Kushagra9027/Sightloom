@@ -44,7 +44,7 @@ import {
 } from "../../services/api";
 
 const GLASS_CARD =
-    "relative overflow-hidden rounded-2xl border border-neutral-200/80 dark:border-white/[0.08] bg-white/85 dark:bg-[#0B0E14]/80 backdrop-blur-xl shadow-[0_8px_30px_rgba(0,0,0,0.04)] dark:shadow-[0_16px_48px_rgba(0,0,0,0.5)]";
+    "relative overflow-hidden rounded-2xl border border-white/75 dark:border-white/[0.085] bg-white/80 dark:bg-[#080A0E]/76 backdrop-blur-2xl shadow-[0_8px_30px_rgba(0,0,0,0.04),inset_0_1px_0_rgba(255,255,255,0.85)] dark:shadow-[0_18px_48px_rgba(0,0,0,0.55),inset_0_1px_0_rgba(255,255,255,0.07)]";
 
 // Module-level cache so switching back to a dataset is instant (0ms)
 const _FEASIBILITY_CACHE = new Map();
@@ -571,7 +571,7 @@ export default function PredictiveWorkspace({
 
                 {/* Single Source of Truth: Minimal Glass Objectives with Live Text Glow */}
                 {datasetId && (
-                    <div className="relative z-10 mt-5 grid grid-cols-1 md:grid-cols-3 gap-3">
+                    <div className="relative z-10 mt-5 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3">
                         {["regression", "classification", "time_series"].map((key) => {
                             const meta = OBJECTIVE_META[key];
                             const Icon = meta.icon;
@@ -592,7 +592,7 @@ export default function PredictiveWorkspace({
                                             setTrainingError("");
                                         }
                                     }}
-                                    className={`relative overflow-hidden text-left px-4 py-3.5 rounded-2xl border backdrop-blur-md backdrop-saturate-[1.8] transition-all duration-200 ${
+                                    className={`relative overflow-hidden text-left px-3.5 py-3 rounded-2xl border backdrop-blur-md backdrop-saturate-[1.8] transition-all duration-200 ${
                                         active
                                             ? "border-neutral-400/50 dark:border-white/[0.28] bg-white/25 dark:bg-white/[0.02] shadow-[inset_0_1px_0_rgba(255,255,255,0.85),inset_0_-1px_0_rgba(255,255,255,0.2),0_10px_28px_rgba(0,0,0,0.08)] dark:shadow-[inset_0_1px_0_rgba(255,255,255,0.42),inset_0_-1px_0_rgba(255,255,255,0.1),0_14px_34px_rgba(0,0,0,0.48)] cursor-pointer"
                                             : locked
@@ -606,7 +606,7 @@ export default function PredictiveWorkspace({
                                         className="pointer-events-none absolute inset-x-4 top-0 h-px bg-gradient-to-r from-transparent via-white/75 to-transparent"
                                     />
                                     <div className="flex items-center justify-between gap-2">
-                                        <div className="flex items-center gap-2 min-w-0">
+                                        <div className="flex items-center gap-2 flex-1 min-w-0">
                                             <Icon
                                                 className={`w-4 h-4 shrink-0 ${
                                                     locked
@@ -615,7 +615,7 @@ export default function PredictiveWorkspace({
                                                 }`}
                                             />
                                             <span
-                                                className={`text-sm font-semibold tracking-[-0.01em] whitespace-nowrap ${
+                                                className={`text-[13.5px] font-semibold tracking-[-0.01em] truncate ${
                                                     locked
                                                         ? "text-rose-500/75 dark:text-rose-400/75"
                                                         : "live-emerald-text"

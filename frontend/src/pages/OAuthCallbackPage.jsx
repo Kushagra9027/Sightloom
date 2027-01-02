@@ -1,6 +1,6 @@
 import React, { useEffect, useState, useRef } from "react";
 import { useParams, useSearchParams, useNavigate, Link } from "react-router-dom";
-import { AlertCircle, Check, ShieldCheck, ArrowLeft } from "lucide-react";
+import { AlertCircle, ArrowLeft } from "lucide-react";
 import SightloomLogo from "../components/common/SightloomLogo";
 import { useAuth } from "../context/AuthContext";
 
@@ -78,26 +78,29 @@ export default function OAuthCallbackPage() {
         };
     }, [status]);
 
-    // Resolve provider from route parameter or decode directly from signed state token
-    let resolvedProvider = (provider || "").toLowerCase();
-    if (!resolvedProvider) {
-        const stateToken = searchParams.get("state");
-        if (stateToken) {
-            try {
-                const parts = stateToken.split(".");
-                if (parts.length >= 2) {
-                    const payload = JSON.parse(atob(parts[1].replace(/-/g, "+").replace(/_/g, "/")));
-                    if (payload?.provider) {
-                        resolvedProvider = payload.provider.toLowerCase();
-                    }
+    // Prefer cryptographically signed provider embedded in OAuth state token
+    // (handles cases where provider callback URL points to /oauth/callback, /, or /oauth/callback/google)
+    let stateProvider = "";
+    const stateToken = searchParams.get("state");
+    if (stateToken) {
+        try {
+            const parts = stateToken.split(".");
+            if (parts.length >= 2) {
+                const base64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+                const padded = base64.padEnd(base64.length + ((4 - (base64.length % 4)) % 4), "=");
+                const payload = JSON.parse(atob(padded));
+                const rawProv = String(payload?.provider || "").toLowerCase().trim();
+                if (rawProv === "google" || rawProv === "github") {
+                    stateProvider = rawProv;
                 }
-            } catch {
-                // Ignore decoding error and fallback
             }
+        } catch {
+            // Ignore malformed client-side decode; backend performs cryptographic verification
         }
     }
 
-    const providerKey = resolvedProvider || "github";
+    const urlProvider = (provider || "").toLowerCase().trim();
+    const providerKey = stateProvider || (urlProvider === "google" || urlProvider === "github" ? urlProvider : "github");
     const providerDisplayName = providerKey === "google" ? "Google" : providerKey === "github" ? "GitHub" : "OAuth Provider";
 
     useEffect(() => {
@@ -128,23 +131,33 @@ export default function OAuthCallbackPage() {
         }
 
         async function completeAuth() {
-            try {
-                await handleOAuthCallback(providerKey, {
-                    code,
-                    state,
-                    error,
-                    error_description: errorDescription
-                });
-                setStepIdx(0);
-                setStatus("success");
-                // Crisp beat so the user sees the verified transition before landing on the workspace
-                setTimeout(() => {
-                    navigate("/dashboard", { replace: true });
-                }, 1150);
-            } catch (err) {
-                setStatus("error");
-                setErrorMessage(err.message || `Failed to complete ${providerDisplayName} authentication.`);
+            let lastErr = null;
+            for (let attempt = 0; attempt < 3; attempt += 1) {
+                try {
+                    await handleOAuthCallback(providerKey, {
+                        code,
+                        state,
+                        error,
+                        error_description: errorDescription
+                    });
+                    setStepIdx(0);
+                    setStatus("success");
+                    // Crisp beat so the user sees the verified transition before landing on the workspace
+                    setTimeout(() => {
+                        navigate("/dashboard", { replace: true });
+                    }, 950);
+                    return;
+                } catch (err) {
+                    lastErr = err;
+                    if (err?.isTransient && attempt < 2) {
+                        await new Promise((r) => setTimeout(r, 600 * (attempt + 1)));
+                        continue;
+                    }
+                    break;
+                }
             }
+            setStatus("error");
+            setErrorMessage(lastErr?.message || `Failed to complete ${providerDisplayName} authentication.`);
         }
 
         completeAuth();
@@ -225,11 +238,16 @@ export default function OAuthCallbackPage() {
                     </div>
                 </div>
             ) : (
-                <div className="flex flex-col items-center text-center max-w-sm space-y-4">
-                    <p className="text-[14px] text-rose-500 leading-relaxed">{errorMessage}</p>
+                <div className="flex flex-col items-center text-center max-w-md rounded-3xl border border-neutral-200/80 dark:border-white/[0.09] bg-white/85 dark:bg-[#0B0E14]/85 backdrop-blur-2xl p-6 sm:p-7 shadow-[0_20px_56px_rgba(15,23,42,0.08)] dark:shadow-[0_24px_64px_rgba(0,0,0,0.6)] space-y-4">
+                    <div className="flex h-11 w-11 items-center justify-center rounded-2xl border border-rose-500/25 bg-rose-500/10 text-rose-500 dark:text-rose-400">
+                        <AlertCircle className="w-5 h-5" />
+                    </div>
+                    <p className="text-[13.5px] font-medium text-rose-600 dark:text-rose-300 leading-relaxed select-text">
+                        {errorMessage}
+                    </p>
                     <Link
                         to="/login"
-                        className="inline-flex items-center gap-1.5 text-[13px] font-medium text-neutral-900 dark:text-white hover:opacity-75 transition-opacity"
+                        className="inline-flex items-center gap-1.5 rounded-full border border-neutral-200 dark:border-white/[0.12] bg-neutral-900 dark:bg-white text-white dark:text-neutral-950 px-5 py-2 text-[13px] font-semibold hover:opacity-90 transition-opacity"
                     >
                         <ArrowLeft className="w-3.5 h-3.5" />
                         <span>Return to Sign In</span>

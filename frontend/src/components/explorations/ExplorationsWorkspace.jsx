@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useMemo, useCallback, useRef, Suspense, lazy } from "react";
+import React, { useState, useEffect, useMemo, useCallback, useRef, Suspense } from "react";
 import {
     Database,
     Filter,
@@ -23,13 +23,12 @@ import SectionErrorBoundary from "../common/SectionErrorBoundary";
 import HowCalculatedDrawer from "./HowCalculatedDrawer";
 import PalettePopover from "./PalettePopover";
 import ParseWarningsDrawer from "./ParseWarningsDrawer";
-
-const DataProfileTab = lazy(() => import("./DataProfileTab"));
-const DistributionsTab = lazy(() => import("./DistributionsTab"));
-const RelationshipsTab = lazy(() => import("./RelationshipsTab"));
-const TrendsTab = lazy(() => import("./TrendsTab"));
-const ComparisonsTab = lazy(() => import("./ComparisonsTab"));
-const DataQualityTab = lazy(() => import("./DataQualityTab"));
+import DataProfileTab from "./DataProfileTab";
+import DistributionsTab from "./DistributionsTab";
+import RelationshipsTab from "./RelationshipsTab";
+import TrendsTab from "./TrendsTab";
+import ComparisonsTab from "./ComparisonsTab";
+import DataQualityTab from "./DataQualityTab";
 import { useExplorationsStore } from "../../hooks/useExplorationsStore";
 import { useTheme } from "../../context/ThemeContext";
 import { usePalette } from "../../context/PaletteContext";
@@ -419,7 +418,7 @@ export default function ExplorationsWorkspace({
                 datasetName,
                 exportedAt: new Date().toISOString(),
                 activeTab,
-                paletteId: activePalette?.id || "spectrum",
+                paletteId: activePalette?.id || "sightloom-default",
                 filterLogic,
                 activeConditions: filterConditions,
                 crossFilter,
@@ -1018,7 +1017,7 @@ export default function ExplorationsWorkspace({
                 {/* Tablet & Mobile (<1024px): Horizontally scrolling glass section bar */}
                 <nav
                     aria-label="Exploration sections"
-                    className="flex min-[1024px]:hidden items-center gap-1 overflow-x-auto overflow-y-hidden [scrollbar-width:none] [-ms-overflow-style:none] [&::-webkit-scrollbar]:hidden rounded-2xl border border-white/75 dark:border-white/[0.09] bg-white/78 dark:bg-[rgba(14,18,28,0.82)] backdrop-blur-[20px] backdrop-saturate-[180%] shadow-[0_6px_20px_rgba(15,23,42,0.05),inset_0_1px_0_rgba(255,255,255,0.88)] p-1 text-xs"
+                    className="flex min-[1024px]:hidden items-center gap-1 overflow-x-auto overflow-y-hidden no-scrollbar rounded-2xl border border-white/75 dark:border-white/[0.09] bg-white/78 dark:bg-[rgba(14,18,28,0.82)] backdrop-blur-[20px] backdrop-saturate-[180%] shadow-[0_6px_20px_rgba(15,23,42,0.05),inset_0_1px_0_rgba(255,255,255,0.88)] p-1 text-xs"
                 >
                     {[
                         { id: "overview", label: "Overview", Icon: LayoutGrid },
@@ -1363,15 +1362,12 @@ export default function ExplorationsWorkspace({
                 activeFilters={filters}
                 filterLogic={filterLogic}
                 onChangeLogic={setFilterLogic}
-                onApplyFilters={(nextConditions, nextLogic) => {
+                onApplyFilters={(nextConditions, nextLogic, nextQuickFilters) => {
+                    if (nextQuickFilters !== undefined) {
+                        setFilters(nextQuickFilters || {});
+                    }
                     setFilterConditions(nextConditions || []);
                     setFilterLogic(nextLogic || "AND");
-                    showToast(
-                        nextConditions?.length
-                            ? `Applied ${nextConditions.length} filter condition${nextConditions.length === 1 ? "" : "s"} (${nextLogic || "AND"})`
-                            : "Cleared filter conditions",
-                        "success"
-                    );
                 }}
                 onClearAll={handleClearAllWithUndo}
             />

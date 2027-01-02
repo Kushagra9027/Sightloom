@@ -24,13 +24,41 @@ import AskDatavynWorkspace from "../components/chat/AskDatavynWorkspace";
 import PredictiveWorkspace from "../components/dashboard/PredictiveWorkspace";
 import ExplorationsWorkspace from "../components/explorations/ExplorationsWorkspace";
 import Modal from "../components/common/Modal";
+import FirstTimeOnboarding from "../components/onboarding/FirstTimeOnboarding";
 
 // Preserves compatibility references: DatasetOverview, ExecutiveSummary, InsightsSection, RecommendationSection, AnalyticsCharts, AnomalyDiagnostics
 
 export default function Dashboard() {
     const navigate = useNavigate();
     const location = useLocation();
-    const { user, token, isAuthenticated, logout } = useAuth();
+    const { user, token, isAuthenticated, logout, saveOnboardingProfile } = useAuth();
+    const [onboardingHolding, setOnboardingHolding] = useState(false);
+
+    const isFirstTimeUser = Boolean(
+        isAuthenticated &&
+            user &&
+            user.onboarding_completed !== true &&
+            (typeof window === "undefined" || localStorage.getItem(`sightloom_onboarding_${user.id}`) !== "1")
+    );
+    const showOnboarding = Boolean(isAuthenticated && user && (isFirstTimeUser || onboardingHolding));
+
+    const handleCompleteOnboarding = useCallback(
+        async (profileData) => {
+            setOnboardingHolding(true);
+            try {
+                if (typeof window !== "undefined" && user?.id) {
+                    localStorage.setItem(`sightloom_onboarding_${user.id}`, "1");
+                }
+                await saveOnboardingProfile(profileData);
+            } catch {
+                // Keep workspace accessible even on offline/transient save error
+            }
+            setTimeout(() => {
+                setOnboardingHolding(false);
+            }, 380);
+        },
+        [saveOnboardingProfile, user?.id]
+    );
 
     // -------------------------------------------------------------------------
     // Dashboard Navigation & Core State
@@ -116,8 +144,10 @@ export default function Dashboard() {
         if (params.get("openUpload") === "true") {
             if (isAuthenticated) {
                 setUploadModalOpen(true);
-                // Clean up query parameter from address bar
-                window.history.replaceState({}, document.title, location.pathname);
+                // Clean up only openUpload parameter from address bar (preserve palette, dataset, tab)
+                params.delete("openUpload");
+                const qs = params.toString();
+                window.history.replaceState({}, document.title, qs ? `${location.pathname}?${qs}` : location.pathname);
             }
         }
     }, [location, isAuthenticated]);
@@ -326,11 +356,36 @@ export default function Dashboard() {
 
     const isAskTab = activeTab === "ask-sightloom" || activeTab === "ask-datavyn";
 
+    // Full-screen obsidian onboarding experience strictly on first visit (nothing visible underneath)
+    if (showOnboarding) {
+        return <FirstTimeOnboarding user={user} onComplete={handleCompleteOnboarding} />;
+    }
+
     return (
-        <div className={`flex h-full h-screen h-[100dvh] w-full overflow-hidden bg-white dark:bg-[#08090B] text-neutral-900 dark:text-[#F7F8FA] font-sans antialiased selection:bg-blue-500/30 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] animate-landing-enter ${isExitingToAuth
+        <div className={`relative flex h-full h-screen h-[100dvh] w-full overflow-hidden bg-transparent text-neutral-900 dark:text-[#F7F8FA] font-sans antialiased selection:bg-blue-500/30 transition-all duration-300 ease-[cubic-bezier(0.22,1,0.36,1)] animate-landing-enter ${isExitingToAuth
             ? "opacity-0 scale-[0.985] -translate-y-2 pointer-events-none"
             : "opacity-100"
             }`}>
+            {/* Dynamic Obsidian Atmosphere Wash (flows gently behind translucent surfaces) */}
+            <div aria-hidden="true" className="pointer-events-none fixed inset-0 z-0 overflow-hidden">
+                <div className="obsidian-mesh-a absolute -top-28 left-[16%] h-[420px] w-[540px] rounded-full bg-sky-500/[0.06] dark:bg-sky-500/[0.075] blur-[120px]" />
+                <div className="obsidian-mesh-b absolute top-[32%] right-[-4%] h-[380px] w-[480px] rounded-full bg-indigo-500/[0.05] dark:bg-violet-500/[0.065] blur-[130px]" />
+                <div className="obsidian-mesh-a absolute bottom-[-10%] left-[38%] h-[340px] w-[460px] rounded-full bg-emerald-500/[0.04] dark:bg-emerald-500/[0.045] blur-[125px]" />
+            </div>
+
+            {/* Subtle Dotted Canvas Mesh (Explorations view only) */}
+            {activeTab === "explorations" && (
+                <div
+                    aria-hidden="true"
+                    className="pointer-events-none fixed inset-0 z-0 overflow-hidden"
+                    style={{
+                        backgroundImage:
+                            "radial-gradient(rgba(148, 163, 184, 0.10) 1px, transparent 1px)",
+                        backgroundSize: "24px 24px",
+                        maskImage: "radial-gradient(ellipse 85% 75% at 55% 30%, black 35%, transparent 100%)"
+                    }}
+                />
+            )}
             {/* Sidebar (Full Viewport Height, Sticky, Self-Contained) */}
             <Sidebar
                 activeTab={activeTab}
@@ -372,7 +427,7 @@ export default function Dashboard() {
                     className={
                         isAskTab
                             ? "flex-1 min-h-0 flex flex-col overflow-hidden p-0 overscroll-contain"
-                            : `flex-1 overflow-y-auto min-h-0 px-4 sm:px-6 md:px-8 pb-6 sm:pb-8 overscroll-contain ${
+                            : `flex-1 overflow-y-auto no-scrollbar min-h-0 px-4 sm:px-6 md:px-8 pb-6 sm:pb-8 overscroll-contain ${
                                   activeTab === "explorations" || activeTab === "explorer" ? "pt-0" : "pt-4 sm:pt-6 md:pt-8"
                               }`
                     }
@@ -543,7 +598,7 @@ export default function Dashboard() {
                 isOpen={uploadModalOpen}
                 onClose={() => setUploadModalOpen(false)}
                 title="Upload Dataset"
-                description="Upload a tabular CSV, XLSX, or XLS file (up to 25 MB). Datasets are parsed non-destructively."
+                description="Upload CSV, TSV, XLSX, XLS, JSON, or Parquet datasets up to 100 MB. Parsed non-destructively."
                 maxWidth="max-w-xl"
             >
                 <DatasetUpload onUploaded={handleUploadSuccess} />

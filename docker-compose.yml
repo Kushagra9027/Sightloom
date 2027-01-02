@@ -1,22 +1,25 @@
 services:
   # ===========================================================================
-  # 1. PostgreSQL Database Service (internal network only — never published)
+  # 1. PostgreSQL Database Service
   # ===========================================================================
   postgres:
     image: postgres:16-alpine
     container_name: sightloom_postgres
     restart: unless-stopped
+    shm_size: 256mb
     environment:
-      POSTGRES_USER: ${POSTGRES_USER:-sightloom}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}
-      POSTGRES_DB: ${POSTGRES_DB:-sightloom_db}
+      POSTGRES_USER: ${POSTGRES_USER:-postgres}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-6789}
+      POSTGRES_DB: ${POSTGRES_DB:-datavyn_db}
+    ports:
+      - "${POSTGRES_HOST_PORT:-5433}:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-sightloom} -d ${POSTGRES_DB:-sightloom_db}"]
-      interval: 10s
+      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-postgres} -d ${POSTGRES_DB:-datavyn_db}"]
+      interval: 5s
       timeout: 5s
-      retries: 5
+      retries: 10
     networks:
       - sightloom_network
     deploy:
@@ -26,7 +29,7 @@ services:
           memory: 2048M
 
   # ===========================================================================
-  # 2. One-Shot Alembic Database Migration Job
+  # 2. One-Shot Database Migration & Schema Bootstrap
   # ===========================================================================
   migrate:
     build:
@@ -34,15 +37,20 @@ services:
       dockerfile: Dockerfile
     container_name: sightloom_migrate
     restart: "no"
-    command: ["alembic", "upgrade", "head"]
+    env_file:
+      - ./backend/.env
     depends_on:
       postgres:
         condition: service_healthy
+    command:
+      - sh
+      - -c
+      - "alembic upgrade head && python -c 'from app.core.database import Base, engine; import app.main; Base.metadata.create_all(bind=engine); print(\"Sightloom database schema ready.\")'"
+    healthcheck:
+      disable: true
     environment:
-      ENVIRONMENT: ${ENVIRONMENT:-production}
-      ENFORCE_PLAN_LIMITS: ${ENFORCE_PLAN_LIMITS:-true}
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-sightloom}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}@postgres:5432/${POSTGRES_DB:-sightloom_db}
-      SECRET_KEY: ${SECRET_KEY:?SECRET_KEY must be set in .env (min 32 chars)}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-6789}@postgres:5432/${POSTGRES_DB:-datavyn_db}
+      STORAGE_DIR: /app/storage/datasets
     networks:
       - sightloom_network
 
@@ -55,45 +63,36 @@ services:
       dockerfile: Dockerfile
     container_name: sightloom_backend
     restart: unless-stopped
+    env_file:
+      - ./backend/.env
+    command: ["uvicorn", "app.main:app", "--host", "0.0.0.0", "--port", "8000", "--workers", "4"]
     depends_on:
       postgres:
         condition: service_healthy
       migrate:
         condition: service_completed_successfully
     environment:
-      ENVIRONMENT: ${ENVIRONMENT:-production}
-      ENFORCE_PLAN_LIMITS: ${ENFORCE_PLAN_LIMITS:-true}
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-sightloom}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}@postgres:5432/${POSTGRES_DB:-sightloom_db}
-      SECRET_KEY: ${SECRET_KEY:?SECRET_KEY must be set in .env (min 32 chars)}
-      ARTIFACT_SIGNING_KEY: ${ARTIFACT_SIGNING_KEY:-}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-6789}@postgres:5432/${POSTGRES_DB:-datavyn_db}
       STORAGE_DIR: /app/storage/datasets
-      CORS_ORIGINS: ${CORS_ORIGINS:-["http://localhost"]}
-      TRUSTED_PROXY_IPS: ${TRUSTED_PROXY_IPS:-[]}
-      GEMINI_API_KEY: ${GEMINI_API_KEY:-}
-      GROQ_API_KEY: ${GROQ_API_KEY:-}
-      OPENROUTER_API_KEY: ${OPENROUTER_API_KEY:-}
-      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID:-}
-      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET:-}
-      GITHUB_CLIENT_ID: ${GITHUB_CLIENT_ID:-}
-      GITHUB_CLIENT_SECRET: ${GITHUB_CLIENT_SECRET:-}
-      OAUTH_REDIRECT_URI: ${OAUTH_REDIRECT_URI:-}
-      SMTP_HOST: ${SMTP_HOST:-}
-      SMTP_PORT: ${SMTP_PORT:-587}
-      SMTP_USER: ${SMTP_USER:-}
-      SMTP_PASSWORD: ${SMTP_PASSWORD:-}
-      SMTP_FROM_EMAIL: ${SMTP_FROM_EMAIL:-}
-      SMTP_USE_TLS: ${SMTP_USE_TLS:-true}
+      CORS_ORIGINS: ${CORS_ORIGINS:-["http://localhost","http://localhost:80","http://localhost:5173","http://127.0.0.1:5173"]}
+      HTTP_PROXY: ${HTTP_PROXY:-}
+      HTTPS_PROXY: ${HTTPS_PROXY:-}
+      NO_PROXY: ${NO_PROXY:-localhost,127.0.0.1,postgres,backend,worker,frontend}
+      http_proxy: ${HTTP_PROXY:-}
+      https_proxy: ${HTTPS_PROXY:-}
+      no_proxy: ${NO_PROXY:-localhost,127.0.0.1,postgres,backend,worker,frontend}
     ports:
-      - "127.0.0.1:8000:8000"
+      - "8000:8000"
     volumes:
-      - dataset_storage:/app/storage
+      - dataset_storage:/app/storage/datasets
+      - analytics_cache:/app/storage/analytics_cache
     networks:
       - sightloom_network
     deploy:
       resources:
         limits:
-          cpus: "2.0"
-          memory: 2048M
+          cpus: "4.0"
+          memory: 3072M
 
   # ===========================================================================
   # 4. Asynchronous Prediction & ML Queue Worker Process
@@ -104,21 +103,34 @@ services:
       dockerfile: Dockerfile
     container_name: sightloom_worker
     restart: unless-stopped
+    env_file:
+      - ./backend/.env
     command: ["python", "-m", "app.services.prediction_worker"]
     depends_on:
       postgres:
         condition: service_healthy
       migrate:
         condition: service_completed_successfully
+      backend:
+        condition: service_healthy
     environment:
-      ENVIRONMENT: ${ENVIRONMENT:-production}
-      ENFORCE_PLAN_LIMITS: ${ENFORCE_PLAN_LIMITS:-true}
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-sightloom}:${POSTGRES_PASSWORD:?POSTGRES_PASSWORD must be set in .env}@postgres:5432/${POSTGRES_DB:-sightloom_db}
-      SECRET_KEY: ${SECRET_KEY:?SECRET_KEY must be set in .env (min 32 chars)}
-      ARTIFACT_SIGNING_KEY: ${ARTIFACT_SIGNING_KEY:-}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-postgres}:${POSTGRES_PASSWORD:-6789}@postgres:5432/${POSTGRES_DB:-datavyn_db}
       STORAGE_DIR: /app/storage/datasets
+      HTTP_PROXY: ${HTTP_PROXY:-}
+      HTTPS_PROXY: ${HTTPS_PROXY:-}
+      NO_PROXY: ${NO_PROXY:-localhost,127.0.0.1,postgres,backend,worker,frontend}
+      http_proxy: ${HTTP_PROXY:-}
+      https_proxy: ${HTTPS_PROXY:-}
+      no_proxy: ${NO_PROXY:-localhost,127.0.0.1,postgres,backend,worker,frontend}
     volumes:
-      - dataset_storage:/app/storage
+      - dataset_storage:/app/storage/datasets
+      - analytics_cache:/app/storage/analytics_cache
+    healthcheck:
+      test: ["CMD-SHELL", "python -c 'from app.core.database import engine; from sqlalchemy import text; conn = engine.connect(); conn.execute(text(\"SELECT 1\")); conn.close()'"]
+      interval: 30s
+      timeout: 5s
+      start_period: 10s
+      retries: 3
     networks:
       - sightloom_network
     deploy:
@@ -128,7 +140,7 @@ services:
           memory: 1536M
 
   # ===========================================================================
-  # 5. React Vite Frontend & Nginx Gateway (non-root on port 8080)
+  # 5. React Vite Frontend & Nginx Gateway
   # ===========================================================================
   frontend:
     build:
@@ -139,8 +151,10 @@ services:
     container_name: sightloom_frontend
     restart: unless-stopped
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
     ports:
+      - "${FRONTEND_PORT:-5173}:8080"
       - "80:8080"
     networks:
       - sightloom_network
@@ -158,6 +172,8 @@ volumes:
     name: sightloom_postgres_data
   dataset_storage:
     name: sightloom_dataset_storage
+  analytics_cache:
+    name: sightloom_analytics_cache
 
 networks:
   sightloom_network:

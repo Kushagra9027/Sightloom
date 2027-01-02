@@ -1,5 +1,6 @@
 import React from "react";
 import { AlertTriangle, RotateCcw } from "lucide-react";
+import { isChunkLoadError } from "../../utils/lazyWithRetry";
 
 /**
  * Optical dark-glass error boundary isolating any workspace or tab crash
@@ -8,13 +9,14 @@ import { AlertTriangle, RotateCcw } from "lucide-react";
 export default class SectionErrorBoundary extends React.Component {
     constructor(props) {
         super(props);
-        this.state = { hasError: false, errorMessage: "" };
+        this.state = { hasError: false, errorMessage: "", isChunkError: false };
     }
 
     static getDerivedStateFromError(error) {
         return {
             hasError: true,
             errorMessage: error?.message || "An unexpected rendering error occurred.",
+            isChunkError: isChunkLoadError(error),
         };
     }
 
@@ -27,12 +29,16 @@ export default class SectionErrorBoundary extends React.Component {
     componentDidUpdate(prevProps) {
         // Automatically reset error state when switching datasets or tabs
         if (this.state.hasError && prevProps.resetKey !== this.props.resetKey) {
-            this.setState({ hasError: false, errorMessage: "" });
+            this.setState({ hasError: false, errorMessage: "", isChunkError: false });
         }
     }
 
     handleRetry = () => {
-        this.setState({ hasError: false, errorMessage: "" });
+        if (this.state.isChunkError && typeof window !== "undefined") {
+            window.location.reload();
+            return;
+        }
+        this.setState({ hasError: false, errorMessage: "", isChunkError: false });
         this.props.onRetry?.();
     };
 

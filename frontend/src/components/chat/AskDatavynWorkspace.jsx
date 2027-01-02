@@ -525,8 +525,8 @@ export default function AskDatavynWorkspace({
         <div
             className={
                 embedded
-                    ? "flex flex-1 h-full min-h-0 w-full bg-white dark:bg-[#08090B] text-neutral-900 dark:text-[#F7F8FA] overflow-hidden font-sans"
-                    : "flex h-full h-screen h-[100dvh] w-full bg-white dark:bg-[#08090B] text-neutral-900 dark:text-[#F7F8FA] overflow-hidden font-sans"
+                    ? "flex flex-1 h-full min-h-0 w-full bg-transparent text-neutral-900 dark:text-[#F7F8FA] overflow-hidden font-sans"
+                    : "flex h-full h-screen h-[100dvh] w-full bg-transparent text-neutral-900 dark:text-[#F7F8FA] overflow-hidden font-sans"
             }
         >
             {/* 1. Left Threads & Context Rail */}
