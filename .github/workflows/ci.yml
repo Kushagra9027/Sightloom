@@ -2,13 +2,13 @@ name: Sightloom CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, upgrade/quality]
   pull_request:
-    branches: [main]
+    branches: [main, upgrade/quality]
 
 jobs:
   frontend:
-    name: Frontend (Lint & Build)
+    name: Frontend (Full Lint & Build)
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -21,7 +21,7 @@ jobs:
           cache: "npm"
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
-      - run: npx oxlint src/App.jsx src/services/api.js src/pages/NotFoundPage.jsx src/pages/ResetPasswordPage.jsx src/components/DatasetUpload.jsx src/components/common/SectionErrorBoundary.jsx src/components/intelligence
+      - run: npx oxlint src
       - run: npm run build
         env:
           VITE_API_URL: /api
@@ -63,3 +63,103 @@ jobs:
       - run: pip install -r requirements.txt
       - run: alembic upgrade head
       - run: pytest tests/ -q
+
+  e2e:
+    name: Playwright Behaviour Tests (Sign up, Upload, Filter, Chat, Train)
+    runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: sightloom
+          POSTGRES_PASSWORD: sightloom_ci_password
+          POSTGRES_DB: sightloom_e2e
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U sightloom -d sightloom_e2e"
+          --health-interval 10s
+          --health-timeout 5s
+          --health-retries 5
+    env:
+      ENVIRONMENT: test
+      DATABASE_URL: postgresql+psycopg://sightloom:sightloom_ci_password@localhost:5432/sightloom_e2e
+      SECRET_KEY: ci-e2e-secret-key-at-least-32-characters-long-sightloom
+      CORS_ORIGINS: '["http://127.0.0.1:4173","http://localhost:4173"]'
+      AI_GLOBAL_ENABLED: "false"
+      AI_ENABLED: "false"
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: "pip"
+          cache-dependency-path: backend/requirements.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: "npm"
+          cache-dependency-path: frontend/package-lock.json
+      - name: Install backend & migrate DB
+        working-directory: backend
+        run: |
+          pip install -r requirements.txt
+          alembic upgrade head
+      - name: Install frontend & Chromium
+        working-directory: frontend
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+          npm run build
+        env:
+          VITE_API_URL: http://127.0.0.1:8000
+      - name: Run full-stack Playwright tests
+        working-directory: frontend
+        run: |
+          uvicorn app.main:app --host 127.0.0.1 --port 8000 --app-dir ../backend >/tmp/api.log 2>&1 &
+          API_PID=$!
+          npx vite preview --host 127.0.0.1 --port 4173 >/tmp/web.log 2>&1 &
+          WEB_PID=$!
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:8000/health/ready && break || sleep 1; done
+          for i in $(seq 1 30); do curl -fsS http://127.0.0.1:4173/ && break || sleep 1; done
+          npx playwright test
+          STATUS=$?
+          kill $API_PID $WEB_PID || true
+          exit $STATUS
+        env:
+          PLAYWRIGHT_BASE_URL: http://127.0.0.1:4173
+          E2E_PYTHON: python
+
+  docker-compose-smoke:
+    name: Docker Compose Stack Health Check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Create CI .env files and verify docker compose
+        run: |
+          cat << 'EOF' > .env
+          ENVIRONMENT=production
+          POSTGRES_USER=sightloom
+          POSTGRES_PASSWORD=ci_compose_strong_password_123
+          POSTGRES_DB=sightloom_db
+          SITE_DOMAIN=:80
+          CORS_ORIGINS=["http://localhost","http://localhost:5173","http://127.0.0.1:5173"]
+          TRUSTED_PROXY_IPS=["127.0.0.1","10.0.0.0/8","172.16.0.0/12","192.168.0.0/16"]
+          SECRET_KEY=ci-compose-secret-key-minimum-32-characters-long
+          ARTIFACT_SIGNING_KEY=ci-compose-signing-key-minimum-32-chars
+          EOF
+          cp .env backend/.env
+          docker compose config -q
+          docker compose up -d --build
+          for i in $(seq 1 40); do
+            if curl -fsS http://127.0.0.1:5173/health && curl -fsS http://127.0.0.1:5173/api/health/ready; then
+              echo "Docker Compose health endpoints OK"
+              docker compose ps
+              docker compose down -v
+              exit 0
+            fi
+            sleep 3
+          done
+          docker compose logs
+          docker compose down -v
+          exit 1

@@ -24,3 +24,6 @@ backend/storage/
 !backend/tests/fixtures/*.csv
 *.xlsx
 *.xls
+test-results/
+playwright-report/
+backups/

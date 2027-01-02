@@ -1,10 +1,12 @@
+import atexit
 import io
+import os
 import tempfile
 from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
+from sqlalchemy import create_engine, event
 from sqlalchemy.orm import sessionmaker
 
 from app.api.auth import get_current_user
@@ -14,15 +16,40 @@ from app.models.dataset import Dataset
 from app.models.user import User
 from app.models.workspace import Workspace
 
-from sqlalchemy.pool import StaticPool
+# Thread-safe SQLite test database (WAL mode + separate connection per thread avoids StaticPool races)
+_tmp_db_fd, _tmp_db_path = tempfile.mkstemp(prefix="sightloom_sec_test_", suffix=".db")
+os.close(_tmp_db_fd)
+def _cleanup_tmp_db():
+    try:
+        engine.dispose()
+    except Exception:
+        pass
+    for suffix in ("", "-wal", "-shm"):
+        p = f"{_tmp_db_path}{suffix}"
+        if os.path.exists(p):
+            try:
+                os.remove(p)
+            except OSError:
+                pass
 
-# In-memory SQLite for isolated API integration tests with StaticPool
-TEST_DATABASE_URL = "sqlite:///:memory:"
+
+atexit.register(_cleanup_tmp_db)
+
+TEST_DATABASE_URL = f"sqlite:///{_tmp_db_path}"
 engine = create_engine(
     TEST_DATABASE_URL,
-    connect_args={"check_same_thread": False},
-    poolclass=StaticPool
+    connect_args={"check_same_thread": False, "timeout": 30},
 )
+
+
+@event.listens_for(engine, "connect")
+def _set_sqlite_wal(dbapi_connection, _connection_record):
+    cursor = dbapi_connection.cursor()
+    cursor.execute("PRAGMA journal_mode=WAL")
+    cursor.execute("PRAGMA busy_timeout=30000")
+    cursor.close()
+
+
 TestingSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=engine)
 
 Base.metadata.create_all(bind=engine)

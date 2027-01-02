@@ -71,7 +71,7 @@ export default function Sidebar({
             id: "ask-sightloom",
             label: "Ask Sightloom",
             aliases: ["ask-sightloom", "ask-datavyn"],
-            pill: "AI",
+            pill: "Beta",
             Icon: MessageSquareCode
         },
         {

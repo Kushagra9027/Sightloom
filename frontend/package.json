@@ -6,11 +6,12 @@
   "scripts": {
     "dev": "vite",
     "build": "vite build",
-    "lint": "oxlint",
-    "test": "node test_explorations_workspace.js && node test_analytical_intelligence.js && node test_auth_redesign_frontend.js && node test_transitions_and_waves.js && node test_light_theme_polish.js && node test_upload_accessibility_and_shell.js && node test_auth_split_screen_scrollbar_elimination.js && node test_global_scrollbars_elimination.js && node test_landing_page_implementation.js && node test_landing_page_responsive_and_charts.js && node test_continuous_growing_line_chart.js",
+    "lint": "oxlint src",
+    "test": "playwright test",
     "preview": "vite preview"
   },
   "devDependencies": {
+    "@playwright/test": "^1.66.1",
     "@tailwindcss/vite": "^4.3.4",
     "@types/react": "^19.3.0",
     "@types/react-dom": "^19.3.0",
