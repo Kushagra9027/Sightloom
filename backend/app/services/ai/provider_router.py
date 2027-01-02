@@ -301,6 +301,18 @@ class ProviderRouter:
                 error_message="AI Intelligence feature is currently disabled by administrator."
             )
 
+        if db is not None:
+            from app.services.ai_cache import check_global_ai_budget
+            global_ok, global_reason = check_global_ai_budget(db)
+            if not global_ok:
+                logger.warning(f"AI chat completion blocked by global budget guard: {global_reason}")
+                return NormalizedAIResponse(
+                    status="fallback",
+                    failure_category="global_budget_exceeded",
+                    error_message=global_reason,
+                    fallback_used=True,
+                )
+
         provider_order = self.get_provider_order()
         last_failure_category = None
         last_error_message = None

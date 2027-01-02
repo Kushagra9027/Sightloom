@@ -4,8 +4,9 @@ from fastapi import APIRouter, Depends, status
 from sqlalchemy.orm import Session
 
 from app.api.auth import get_current_user
+from app.api.deps import require_verified_email
 from app.core.database import get_db
-from app.core.rate_limit import RateLimitDependency
+from app.core.rate_limit import RateLimitDependency, enforce_user_rate_limit
 from app.models.user import User
 from app.schemas.chat import (
     AskQuestionRequest,
@@ -135,6 +136,8 @@ def ask_question_endpoint(
     Generates a deterministic plan, executes calculations in Python/Pandas,
     and returns a factual explanation grounded exclusively in verified results.
     """
+    require_verified_email(current_user)
+    enforce_user_rate_limit("chat", 30, 60, user_id=current_user.id)
     return ask_dataset_question(
         db=db,
         user=current_user,
@@ -233,6 +236,8 @@ def send_conversation_message_endpoint(
     Executes deterministic calculations in Python/Pandas, produces verified numerical results,
     and returns conversational answers with supporting evidence and analytical limitations.
     """
+    require_verified_email(current_user)
+    enforce_user_rate_limit("chat", 30, 60, user_id=current_user.id)
     question_text = request.get_text()
     return send_conversation_message(
         db=db,

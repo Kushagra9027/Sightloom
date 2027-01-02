@@ -537,44 +537,53 @@ function AssistantResponseItem({
                     onComplete={() => setStreamDone(true)}
                 />
 
-                {/* Transparent "What I calculated" disclosure on analytical answers */}
+                {/* Transparent "What I calculated" disclosure and verification reminder on analytical answers */}
                 {streamDone &&
                     plan?.operation &&
                     !["clarification_needed", "unsupported", "account_identity", "greeting"].includes(
                         String(plan.operation).toLowerCase()
                     ) &&
                     execResult?.row_count_analyzed > 0 && (
-                        <details className="mt-2.5 text-[11px] text-neutral-500 dark:text-neutral-400">
-                            <summary className="cursor-pointer select-none hover:text-neutral-800 dark:hover:text-neutral-200 transition">
-                                What I calculated
-                            </summary>
-                            <div className="mt-1.5 rounded-lg border border-neutral-200/70 dark:border-white/[0.08] bg-neutral-50/60 dark:bg-white/[0.025] px-3 py-2 font-mono text-[10.5px] space-y-0.5">
-                                <div>
-                                    Operation: <strong className="text-neutral-800 dark:text-neutral-200">{plan.operation}</strong>
-                                </div>
-                                {execResult?.columns_used?.length > 0 && (
+                        <div className="mt-2.5 space-y-1 text-[11px] text-neutral-500 dark:text-neutral-400">
+                            <details>
+                                <summary className="cursor-pointer select-none hover:text-neutral-800 dark:hover:text-neutral-200 transition">
+                                    What I calculated
+                                </summary>
+                                <div className="mt-1.5 rounded-lg border border-neutral-200/70 dark:border-white/[0.08] bg-neutral-50/60 dark:bg-white/[0.025] px-3 py-2 font-mono text-[10.5px] space-y-0.5">
                                     <div>
-                                        Columns: <strong className="text-neutral-800 dark:text-neutral-200">{execResult.columns_used.join(", ")}</strong>
+                                        Operation: <strong className="text-neutral-800 dark:text-neutral-200">{plan.operation}</strong>
                                     </div>
-                                )}
-                                {Array.isArray(plan?.filters) && plan.filters.length > 0 && (
+                                    {execResult?.columns_used?.length > 0 && (
+                                        <div>
+                                            Columns: <strong className="text-neutral-800 dark:text-neutral-200">{execResult.columns_used.join(", ")}</strong>
+                                        </div>
+                                    )}
                                     <div>
                                         Filters:{" "}
                                         <strong className="text-neutral-800 dark:text-neutral-200">
-                                            {plan.filters
-                                                .map((f) => `${f.column} ${f.operator} ${f.value}`)
-                                                .join(" AND ")}
+                                            {Array.isArray(plan?.filters) && plan.filters.length > 0
+                                                ? plan.filters
+                                                      .map((f) =>
+                                                          f.operator === "is_null"
+                                                              ? `${f.column} is empty`
+                                                              : `${f.column} ${f.operator} ${f.value}`
+                                                      )
+                                                      .join(" AND ")
+                                                : "None"}
                                         </strong>
                                     </div>
-                                )}
-                                <div>
-                                    Rows analyzed:{" "}
-                                    <strong className="text-neutral-800 dark:text-neutral-200">
-                                        {Number(execResult.row_count_analyzed).toLocaleString("en-US", { maximumFractionDigits: 0 })}
-                                    </strong>
+                                    <div>
+                                        Rows analyzed:{" "}
+                                        <strong className="text-neutral-800 dark:text-neutral-200">
+                                            {Number(execResult.row_count_analyzed).toLocaleString("en-US", { maximumFractionDigits: 0 })}
+                                        </strong>
+                                    </div>
                                 </div>
-                            </div>
-                        </details>
+                            </details>
+                            <p className="text-[10.5px] text-neutral-400 dark:text-neutral-500">
+                                Beta &middot; Check important numbers against your source data.
+                            </p>
+                        </div>
                     )}
             </div>
 
@@ -877,8 +886,11 @@ export default function ChatMessagesPanel({
                                 <SightloomAutoMark className="w-7 h-7" idSuffix="hero" />
                             </div>
 
-                            <h2 className="font-display text-2xl sm:text-[26px] font-extrabold tracking-[-0.03em] text-neutral-900 dark:text-white leading-tight">
-                                Ask Sightloom
+                            <h2 className="font-display text-2xl sm:text-[26px] font-extrabold tracking-[-0.03em] text-neutral-900 dark:text-white leading-tight inline-flex items-center justify-center gap-2">
+                                <span>Ask Sightloom</span>
+                                <span className="rounded-full border border-sky-500/30 bg-sky-500/10 px-2 py-0.5 text-[10.5px] font-mono font-semibold uppercase tracking-wider text-sky-600 dark:text-sky-300">
+                                    Beta
+                                </span>
                             </h2>
                             <p className="mt-1 text-xs sm:text-[13px] text-neutral-500 dark:text-[#94A3B8] max-w-md mx-auto leading-relaxed">
                                 Verified statistics, distributions, and insights over your active data.
@@ -1027,18 +1039,6 @@ export default function ChatMessagesPanel({
                                 Daily limit reached (<strong>0%</strong> left) · Resets in <strong>{resetCountdown}</strong> (00:00 UTC)
                             </span>
                         </div>
-                        {!isPremiumUser && (
-                            <button
-                                type="button"
-                                onClick={() => {
-                                    setModelMenuOpen(true);
-                                    setMenuView("upgrade");
-                                }}
-                                className="shrink-0 rounded-full bg-amber-500/20 hover:bg-amber-500/30 border border-amber-500/40 px-2.5 py-0.5 text-[10.5px] font-semibold cursor-pointer"
-                            >
-                                Upgrade
-                            </button>
-                        )}
                     </div>
                 )}
 

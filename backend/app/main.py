@@ -26,6 +26,18 @@ logging.basicConfig(
 )
 logger = logging.getLogger("sightloom.api")
 
+_APP_STARTED_AT = time.time()
+_SERVER_ERROR_METRICS = {"count_5xx": 0, "last_error_at": None}
+
+# Optional Sentry error monitoring integration (activated automatically when SENTRY_DSN is set)
+if getattr(settings, "SENTRY_DSN", None):
+    try:
+        import sentry_sdk
+        sentry_sdk.init(dsn=settings.SENTRY_DSN, environment=settings.ENVIRONMENT)
+        logger.info("Sentry error monitoring initialized.")
+    except Exception as _sentry_err:
+        logger.warning(f"Sentry initialization skipped: {_sentry_err}")
+
 # In non-production or test mode, create tables if they don't exist
 if settings.ENVIRONMENT != "production":
     Base.metadata.create_all(bind=engine)
@@ -79,6 +91,8 @@ async def correlation_and_logging_middleware(request: Request, call_next):
         return response
     except Exception as exc:
         process_time_ms = round((time.time() - start_time) * 1000, 2)
+        _SERVER_ERROR_METRICS["count_5xx"] += 1
+        _SERVER_ERROR_METRICS["last_error_at"] = time.time()
         logger.error(
             f"[{correlation_id}] <-- {request.method} {request.url.path} "
             f"FAILED with unhandled exception: {exc} ({process_time_ms}ms)",
@@ -87,8 +101,9 @@ async def correlation_and_logging_middleware(request: Request, call_next):
         return JSONResponse(
             status_code=status.HTTP_500_INTERNAL_SERVER_ERROR,
             content={
-                "detail": "An internal server error occurred. Please contact support with the reference ID.",
-                "reference_id": correlation_id
+                "detail": f"An internal server error occurred. Please contact {settings.SUPPORT_EMAIL} with reference ID {correlation_id}.",
+                "reference_id": correlation_id,
+                "support_email": settings.SUPPORT_EMAIL,
             },
             headers={"X-Correlation-ID": correlation_id}
         )
@@ -140,13 +155,19 @@ def liveness_probe():
 
 @app.get("/health/ready", status_code=status.HTTP_200_OK)
 def readiness_probe():
-    """Readiness probe: validates live database connectivity."""
+    """Readiness & uptime probe: validates database connectivity, local storage directory, and error counters."""
+    import os
     try:
         with engine.connect() as conn:
             conn.execute(text("SELECT 1"))
+        storage_writable = os.access(settings.STORAGE_DIR, os.W_OK)
         return {
-            "status": "ready",
-            "database": "connected"
+            "status": "ready" if storage_writable else "degraded",
+            "database": "connected",
+            "storage_writable": storage_writable,
+            "uptime_seconds": round(time.time() - _APP_STARTED_AT, 1),
+            "errors_5xx": _SERVER_ERROR_METRICS["count_5xx"],
+            "support_email": settings.SUPPORT_EMAIL,
         }
     except Exception as db_err:
         logger.error(f"Readiness check failed: Database connection error: {db_err}")

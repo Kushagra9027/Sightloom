@@ -11,6 +11,7 @@ PLAN_LIMITS: Dict[str, Dict[str, Any]] = {
         "name": "Free",
         "datasets": 3,
         "upload_mb": 100,
+        "storage_mb": 250,
         "rows": 50_000,
         "ai_questions_per_day": 20,
         "prediction_jobs_per_month": 5,
@@ -22,6 +23,7 @@ PLAN_LIMITS: Dict[str, Dict[str, Any]] = {
         "name": "Pro",
         "datasets": 50,
         "upload_mb": 250,
+        "storage_mb": 2_000,
         "rows": 5_000_000,
         "ai_questions_per_day": 500,
         "prediction_jobs_per_month": 200,
@@ -33,6 +35,7 @@ PLAN_LIMITS: Dict[str, Dict[str, Any]] = {
         "name": "Team",
         "datasets": 250,
         "upload_mb": 500,
+        "storage_mb": 10_000,
         "rows": 10_000_000,
         "ai_questions_per_day": 2_000,
         "prediction_jobs_per_month": 1_000,
@@ -90,6 +93,28 @@ def enforce_limit(
             )
         return
 
+    if limit_key == "storage_bytes":
+        raw_mb = limits.get("storage_mb")
+        cfg_mb = getattr(settings, "MAX_USER_STORAGE_MB", 250)
+        cap_mb = min(float(raw_mb), float(cfg_mb)) if raw_mb is not None else float(cfg_mb)
+        cap_bytes = int(cap_mb * 1024 * 1024)
+        if used > cap_bytes:
+            used_mb = round(used / (1024 * 1024), 2)
+            raise HTTPException(
+                status_code=status.HTTP_402_PAYMENT_REQUIRED,
+                detail={
+                    "code": "STORAGE_LIMIT_REACHED",
+                    "plan": plan,
+                    "limit_mb": cap_mb,
+                    "used_mb": used_mb,
+                    "message": (
+                        f"Per-user storage cap reached ({used_mb} MB / {cap_mb} MB). "
+                        f"Delete an unused dataset to free space."
+                    ),
+                },
+            )
+        return
+
     limit_val = limits.get(limit_key)
     if limit_val is None or not isinstance(limit_val, (int, float)):
         return
@@ -103,10 +128,9 @@ def enforce_limit(
                 "plan": plan,
                 "limit": limit_val,
                 "used": used,
-                "upgrade_url": "/pricing",
                 "message": (
                     f"{limits['name']} plan limit reached ({used}/{limit_val} {label}). "
-                    f"Delete an existing item or upgrade your plan to add more."
+                    f"Delete an existing dataset or job to free capacity."
                 ),
             },
         )

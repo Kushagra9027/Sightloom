@@ -6,9 +6,9 @@ from sqlalchemy.orm import Session
 from app.analytics.prediction.feasibility import PredictionFeasibilityEngine
 from app.analytics.profiling import load_dataset_safe
 from app.api.auth import get_current_user
-from app.api.deps import get_verified_dataset
+from app.api.deps import get_verified_dataset, require_verified_email
 from app.core.database import get_db
-from app.core.rate_limit import RateLimitDependency
+from app.core.rate_limit import RateLimitDependency, enforce_user_rate_limit
 from app.models.dataset import Dataset
 from app.models.prediction import PredictionJob, PredictionModel
 from app.models.user import User
@@ -151,6 +151,8 @@ def create_prediction_job(
     """
     Validates dataset authorization and queues an asynchronous prediction training job.
     """
+    require_verified_email(current_user)
+    enforce_user_rate_limit("training", 15, 60, user_id=current_user.id)
     job = PredictionJobService.create_prediction_job(
         dataset_id=dataset_id,
         user=current_user,

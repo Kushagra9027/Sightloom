@@ -90,3 +90,21 @@ def create_password_reset_token(email: str, token_version: int = 0) -> str:
         settings.SECRET_KEY,
         algorithm=settings.ALGORITHM
     )
+
+
+def create_email_verification_token(user_id: int, email: str) -> str:
+    expires = datetime.now(timezone.utc) + timedelta(hours=24)
+
+    payload = {
+        "sub": str(user_id),
+        "email": email.lower().strip(),
+        "type": "email_verify",
+        "jti": secrets.token_hex(16),
+        "exp": expires,
+    }
+
+    return jwt.encode(
+        payload,
+        settings.SECRET_KEY,
+        algorithm=settings.ALGORITHM,
+    )

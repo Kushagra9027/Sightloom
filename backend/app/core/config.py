@@ -32,6 +32,14 @@ class Settings(BaseSettings):
     ENVIRONMENT: str = "development"
     DEBUG: bool = False
     ENFORCE_PLAN_LIMITS: bool = True
+    ALLOW_SIGNUPS: bool = True
+    REQUIRE_EMAIL_VERIFICATION: bool = True
+    MAX_USER_STORAGE_MB: int = 250
+    AI_GLOBAL_DAILY_REQUEST_CAP: int = 1000
+    AI_GLOBAL_DAILY_SPEND_CAP_USD: float = 5.0
+    SENTRY_DSN: Optional[str] = None
+    SUPPORT_EMAIL: str = "support@sightloom.ai"
+    FRONTEND_BASE_URL: Optional[str] = None
 
     # CORS Configuration
     CORS_ORIGINS: List[str] = [

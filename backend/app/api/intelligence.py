@@ -22,7 +22,9 @@ from app.analytics.intelligence.orchestrator import generate_universal_intellige
 from app.analytics.profiling import load_dataset_safe
 from app.api.auth import get_current_user
 from app.api.datasets import get_verified_dataset
+from app.api.deps import require_verified_email
 from app.core.database import get_db
+from app.core.rate_limit import enforce_user_rate_limit
 from app.models.user import User
 from app.schemas.intelligence import (
     IntelligenceFindingsResponse,
@@ -70,6 +72,9 @@ def _load_and_run_intelligence(
     if response is not None:
         response.headers["X-Correlation-ID"] = cid
 
+    if use_ai:
+        require_verified_email(current_user)
+        enforce_user_rate_limit("intelligence_ai", 60, 60, user_id=current_user.id)
     dataset = get_verified_dataset(dataset_id, current_user, db)
     parsed_filters = _parse_filters_param(filters)
     storage = get_storage_service()

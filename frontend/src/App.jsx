@@ -12,6 +12,7 @@ const LoginPage = lazyWithRetry(() => import("./pages/LoginPage"));
 const SignupPage = lazyWithRetry(() => import("./pages/SignupPage"));
 const ForgotPasswordPage = lazyWithRetry(() => import("./pages/ForgotPasswordPage"));
 const ResetPasswordPage = lazyWithRetry(() => import("./pages/ResetPasswordPage"));
+const VerifyEmailPage = lazyWithRetry(() => import("./pages/VerifyEmailPage"));
 const OAuthCallbackPage = lazyWithRetry(() => import("./pages/OAuthCallbackPage"));
 const Dashboard = lazyWithRetry(() => import("./pages/Dashboard"));
 const LandingPage = lazyWithRetry(() => import("./pages/LandingPage"));
@@ -61,6 +62,7 @@ export default function App() {
                                     <Route path="/signup" element={<SignupPage />} />
                                     <Route path="/forgot-password" element={<ForgotPasswordPage />} />
                                     <Route path="/reset-password" element={<ResetPasswordPage />} />
+                                    <Route path="/verify-email" element={<VerifyEmailPage />} />
                                     <Route path="/oauth/callback/:provider" element={<OAuthCallbackPage />} />
                                     <Route path="/oauth/callback" element={<OAuthCallbackPage />} />
 

@@ -1066,7 +1066,10 @@ export default function WorkspaceSettingsView({
                                     Browser Session
                                 </div>
                                 <div className="text-[11px] text-neutral-500 dark:text-[#9CA3AF]">
-                                    Sign out of this device
+                                    Sign out of this device &middot; Support &amp; data requests:{" "}
+                                    <a href="mailto:support@sightloom.ai" className="text-sky-600 dark:text-sky-400 underline">
+                                        support@sightloom.ai
+                                    </a>
                                 </div>
                             </div>
 

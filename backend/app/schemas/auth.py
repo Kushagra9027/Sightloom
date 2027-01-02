@@ -24,6 +24,7 @@ class UserResponse(BaseModel):
     avatar_url: Optional[str] = None
     has_custom_avatar: bool = False
     onboarding_completed: bool = False
+    email_verified: bool = True
     profile_meta: Optional[dict] = None
 
     model_config = ConfigDict(from_attributes=True)

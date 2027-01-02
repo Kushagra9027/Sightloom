@@ -86,9 +86,41 @@ def clear_ai_cache() -> None:
     invalidate_ai_cache_for_dataset(None)
 
 
+def check_global_ai_budget(db: Session) -> Tuple[bool, str]:
+    """
+    Enforces the platform-wide daily AI request cap and estimated spend cap (USD).
+    Returns (is_allowed, reason).
+    """
+    day_start = datetime.now(timezone.utc).replace(hour=0, minute=0, second=0, microsecond=0)
+
+    daily_calls = db.scalar(
+        select(func.count(AIUsageLog.id)).where(
+            AIUsageLog.status == "success",
+            AIUsageLog.provider != "deterministic_engine",
+            AIUsageLog.created_at >= day_start,
+        )
+    ) or 0
+
+    req_cap = int(getattr(settings, "AI_GLOBAL_DAILY_REQUEST_CAP", 1000))
+    if req_cap > 0 and daily_calls >= req_cap:
+        return False, f"Global daily AI request cap reached ({daily_calls}/{req_cap})."
+
+    daily_spend = db.scalar(
+        select(func.coalesce(func.sum(AIUsageLog.estimated_cost_usd), 0.0)).where(
+            AIUsageLog.created_at >= day_start,
+        )
+    ) or 0.0
+
+    spend_cap = float(getattr(settings, "AI_GLOBAL_DAILY_SPEND_CAP_USD", 5.0))
+    if spend_cap > 0 and float(daily_spend) >= spend_cap:
+        return False, f"Global daily AI spend cap reached (${float(daily_spend):.2f}/${spend_cap:.2f})."
+
+    return True, ""
+
+
 def check_user_ai_rate_limit(user_id: int, db: Session) -> Tuple[bool, int]:
     """
-    Checks if a user has exceeded their hourly AI request budget.
+    Checks if a user has exceeded their hourly AI request budget OR global daily spend/call caps.
     Returns (is_allowed: bool, current_hourly_count: int).
     """
     cutoff = datetime.now(timezone.utc) - timedelta(hours=1)
@@ -102,4 +134,11 @@ def check_user_ai_rate_limit(user_id: int, db: Session) -> Tuple[bool, int]:
     ) or 0
 
     max_allowed = settings.AI_REQUESTS_PER_USER_PER_HOUR
-    return (count < max_allowed), count
+    if count >= max_allowed:
+        return False, count
+
+    global_ok, _ = check_global_ai_budget(db)
+    if not global_ok:
+        return False, count
+
+    return True, count

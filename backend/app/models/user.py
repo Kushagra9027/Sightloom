@@ -73,6 +73,13 @@ class User(Base):
         return bool(prefs.get("onboarding_completed", False))
 
     @property
+    def email_verified(self) -> bool:
+        prefs = self._parsed_preferences()
+        if "email_verified" in prefs:
+            return bool(prefs.get("email_verified"))
+        return True
+
+    @property
     def profile_meta(self) -> dict:
         prefs = self._parsed_preferences()
         return {

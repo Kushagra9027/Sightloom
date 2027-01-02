@@ -20,10 +20,10 @@ from app.analytics.insights.evidence_sanitizer import build_compact_evidence_pay
 from app.analytics.profiling import load_dataset_safe, profile_dataset, invalidate_loaded_df_cache
 from app.analytics.ingestion import load_dataset_overrides, save_dataset_overrides
 from app.api.auth import get_current_user
-from app.api.deps import get_verified_dataset, get_verified_workspace
+from app.api.deps import get_verified_dataset, get_verified_workspace, require_verified_email
 from app.core.config import settings
 from app.core.database import get_db
-from app.core.rate_limit import RateLimitDependency
+from app.core.rate_limit import RateLimitDependency, enforce_user_rate_limit
 from app.models.ai_usage import AIUsageLog
 from app.models.dataset import Dataset
 from app.models.user import User
@@ -161,7 +161,14 @@ def upload_dataset(
             detail=f"Unsupported file format. Supported formats: {', '.join(settings.ALLOWED_EXTENSIONS)}"
         )
 
-    # Multi-tenant workspace ownership verification
+    # Multi-tenant workspace ownership verification + verified email + per-user upload rate limit
+    require_verified_email(current_user)
+    enforce_user_rate_limit(
+        "upload",
+        settings.RATE_LIMIT_UPLOAD_MAX,
+        settings.RATE_LIMIT_UPLOAD_WINDOW_SEC,
+        user_id=current_user.id,
+    )
     workspace = get_verified_workspace(workspace_id, current_user, db)
 
     # Enforce per-plan dataset count limit on new uploads (not replacements)
@@ -207,6 +214,15 @@ def upload_dataset(
                 status_code=status.HTTP_413_REQUEST_ENTITY_TOO_LARGE,
                 detail=err_msg
             )
+
+        # Enforce per-user total storage limit before committing staged upload
+        from app.core.plans import enforce_limit
+        current_used_bytes = int(
+            db.query(func.coalesce(func.sum(Dataset.size_bytes), 0)).filter(Dataset.owner_id == current_user.id).scalar() or 0
+        )
+        replaced_bytes = int(target_to_replace.size_bytes or 0) if target_to_replace else 0
+        projected_bytes = max(0, current_used_bytes - replaced_bytes) + int(file_size or 0)
+        enforce_limit(current_user, "storage_bytes", used=projected_bytes, db=db)
 
         staged_path = storage.get_accessible_path(temp_key)
 
@@ -594,6 +610,7 @@ def _get_dataset_ai_intelligence_core(
     current_user: User,
     db: Session
 ) -> AIIntelligenceResponse:
+    require_verified_email(current_user)
     dataset = get_verified_dataset(dataset_id, current_user, db)
     storage = get_storage_service()
     start_time = time.perf_counter()

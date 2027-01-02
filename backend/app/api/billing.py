@@ -2,9 +2,11 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, status
+from sqlalchemy import func
 from sqlalchemy.orm import Session
 
 from app.api.auth import get_current_user
+from app.core.config import settings
 from app.core.database import get_db
 from app.core.plans import get_plan_limits
 from app.models.dataset import Dataset
@@ -39,6 +41,10 @@ def get_billing_usage(
 
     dataset_count = db.query(Dataset).filter(Dataset.owner_id == current_user.id).count()
     prediction_jobs_count = db.query(PredictionJob).filter(PredictionJob.user_id == current_user.id).count()
+    storage_bytes = int(
+        db.query(func.coalesce(func.sum(Dataset.size_bytes), 0)).filter(Dataset.owner_id == current_user.id).scalar() or 0
+    )
+    storage_limit_mb = int(limits.get("storage_mb") or getattr(settings, "MAX_USER_STORAGE_MB", 250))
 
     return {
         "plan": plan,
@@ -46,5 +52,8 @@ def get_billing_usage(
         "usage": {
             "datasets": dataset_count,
             "prediction_jobs": prediction_jobs_count,
+            "storage_bytes": storage_bytes,
+            "storage_mb": round(storage_bytes / (1024 * 1024), 2),
+            "storage_limit_mb": storage_limit_mb,
         },
     }

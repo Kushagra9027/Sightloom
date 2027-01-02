@@ -1,9 +1,25 @@
 from fastapi import HTTPException, status
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.models.dataset import Dataset
 from app.models.user import User
 from app.models.workspace import Workspace
+
+
+def require_verified_email(current_user: User) -> None:
+    """Blocks upload and AI endpoints when a registered password account has not verified its email."""
+    if not getattr(settings, "REQUIRE_EMAIL_VERIFICATION", True):
+        return
+    prefs = current_user._parsed_preferences() if hasattr(current_user, "_parsed_preferences") else {}
+    if prefs.get("email_verified") is False:
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail={
+                "code": "EMAIL_VERIFICATION_REQUIRED",
+                "message": "Please verify your email address before uploading datasets or running AI analysis.",
+            },
+        )
 
 
 def get_verified_workspace(

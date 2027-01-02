@@ -135,3 +135,26 @@ class RateLimitDependency:
                 detail=f"Rate limit exceeded. Try again in {int(retry_after)} seconds.",
                 headers={"Retry-After": str(int(retry_after))}
             )
+
+
+def enforce_user_rate_limit(
+    action: str,
+    max_requests: int,
+    window_seconds: float,
+    user_id: Optional[int] = None,
+    identifier: Optional[str] = None,
+) -> None:
+    """Enforces a sliding-window rate limit scoped per authenticated user ID or normalized identifier."""
+    subject = f"u:{user_id}" if user_id is not None else f"id:{(identifier or 'anon').strip().lower()}"
+    key = f"user_limit:{action}:{subject}"
+    allowed, _, retry_after = limiter.is_allowed(
+        key=key,
+        max_requests=max_requests,
+        window_seconds=window_seconds,
+    )
+    if not allowed:
+        raise HTTPException(
+            status_code=status.HTTP_429_TOO_MANY_REQUESTS,
+            detail=f"Per-user rate limit exceeded for {action}. Try again in {int(retry_after)} seconds.",
+            headers={"Retry-After": str(int(retry_after))},
+        )

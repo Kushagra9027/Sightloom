@@ -18,9 +18,10 @@ from sqlalchemy.orm import Session
 
 from app.core.config import settings
 from app.core.database import get_db
-from app.core.rate_limit import RateLimitDependency
+from app.core.rate_limit import RateLimitDependency, enforce_user_rate_limit
 from app.core.security import (
     create_access_token,
+    create_email_verification_token,
     create_password_reset_token,
     create_refresh_token,
     hash_password,
@@ -95,7 +96,7 @@ def _send_password_reset_email(to_email: str, reset_token: str) -> None:
     import smtplib
     from email.message import EmailMessage
 
-    reset_url = f"{settings.OAUTH_REDIRECT_BASE_URL.rstrip('/')}/reset-password?token={reset_token}"
+    reset_url = f"{(settings.FRONTEND_BASE_URL or settings.OAUTH_REDIRECT_BASE_URL).rstrip('/')}/reset-password?token={reset_token}"
     msg = EmailMessage()
     msg["Subject"] = "Reset your Sightloom password"
     msg["From"] = settings.SMTP_FROM_EMAIL or settings.SMTP_USER or "noreply@sightloom.app"
@@ -103,6 +104,29 @@ def _send_password_reset_email(to_email: str, reset_token: str) -> None:
     msg.set_content(
         f"Use the link below to reset your Sightloom password (valid for 15 minutes):\n\n{reset_url}\n\n"
         "If you did not request this, you can safely ignore this email."
+    )
+    with smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT, timeout=10) as smtp:
+        if settings.SMTP_USE_TLS:
+            smtp.starttls()
+        if settings.SMTP_USER and settings.SMTP_PASSWORD:
+            smtp.login(settings.SMTP_USER, settings.SMTP_PASSWORD)
+        smtp.send_message(msg)
+
+
+def _send_verification_email(to_email: str, verify_token: str) -> None:
+    if not settings.SMTP_HOST:
+        return
+    import smtplib
+    from email.message import EmailMessage
+
+    verify_url = f"{(settings.FRONTEND_BASE_URL or settings.OAUTH_REDIRECT_BASE_URL).rstrip('/')}/verify-email?token={verify_token}"
+    msg = EmailMessage()
+    msg["Subject"] = "Verify your Sightloom email address"
+    msg["From"] = settings.SMTP_FROM_EMAIL or settings.SMTP_USER or "noreply@sightloom.app"
+    msg["To"] = to_email
+    msg.set_content(
+        f"Welcome to Sightloom!\n\nClick the link below to verify your email address (valid for 24 hours):\n\n{verify_url}\n\n"
+        f"Need help? Contact {settings.SUPPORT_EMAIL}"
     )
     with smtplib.SMTP(settings.SMTP_HOST, settings.SMTP_PORT, timeout=10) as smtp:
         if settings.SMTP_USE_TLS:
@@ -158,7 +182,14 @@ def register_user(
     response: Response,
     db: Session = Depends(get_db)
 ):
+    if not getattr(settings, "ALLOW_SIGNUPS", True):
+        raise HTTPException(
+            status_code=status.HTTP_403_FORBIDDEN,
+            detail="New account sign-ups are temporarily closed.",
+        )
+
     email = str(user_data.email).lower().strip()
+    enforce_user_rate_limit("register", settings.RATE_LIMIT_REGISTER_MAX, settings.RATE_LIMIT_REGISTER_WINDOW_SEC, identifier=email)
 
     existing_user = db.scalar(
         select(User).where(User.email == email)
@@ -200,6 +231,13 @@ def register_user(
 
     # Record day 1 registration/login event
     record_user_login(new_user.id, db)
+
+    # Dispatch email verification link if SMTP is configured
+    verify_token = create_email_verification_token(new_user.id, new_user.email)
+    try:
+        _send_verification_email(new_user.email, verify_token)
+    except Exception as mail_err:
+        logger.warning(f"Verification email dispatch skipped/failed for [{email}]: {mail_err}")
 
     # Issue refresh session cookie
     refresh_token = create_refresh_token(new_user.id, remember_me=False, token_version=0)
@@ -436,6 +474,7 @@ def forgot_password(
     Guarantees no user enumeration leak by returning identical success confirmation.
     """
     email = str(req.email).lower().strip()
+    enforce_user_rate_limit("forgot_password", 5, 60, identifier=email)
     if not settings.SMTP_HOST:
         raise HTTPException(
             status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
@@ -503,6 +542,7 @@ def reset_password(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Account associated with reset token no longer exists."
         )
+    enforce_user_rate_limit("reset_password", 5, 60, user_id=user.id)
 
     if token_ver != _get_token_version(user) or _is_jti_revoked(user, "used_reset_jtis", reset_jti):
         raise HTTPException(
@@ -899,6 +939,11 @@ async def oauth_callback(
             db.refresh(user)
         logger.info(f"OAuth sign-in successful for existing user [{clean_email}] via [{provider_clean}].")
     else:
+        if not getattr(settings, "ALLOW_SIGNUPS", True):
+            raise HTTPException(
+                status_code=status.HTTP_403_FORBIDDEN,
+                detail="New account sign-ups are temporarily closed.",
+            )
         # Safely create new user with secure unguessable random password
         user = User(
             name=str(name).strip()[:100] or "User",
@@ -1311,6 +1356,61 @@ def change_my_password(
     db.add(current_user)
     db.commit()
     return {"status": "success", "message": "Password updated. Other sessions have been signed out."}
+
+
+@router.post(
+    "/request-verification",
+    status_code=status.HTTP_200_OK,
+    dependencies=[Depends(RateLimitDependency(max_requests=5, window_seconds=60, key_prefix="auth_req_verify"))]
+)
+def request_email_verification(
+    current_user: User = Depends(get_current_user),
+):
+    enforce_user_rate_limit("request_verification", 5, 300, user_id=current_user.id)
+    prefs = current_user._parsed_preferences()
+    if prefs.get("email_verified") is True:
+        return {"status": "already_verified", "message": "Your email address is already verified."}
+    token = create_email_verification_token(current_user.id, current_user.email)
+    try:
+        _send_verification_email(current_user.email, token)
+    except Exception as exc:
+        logger.warning(f"Failed sending verification email for [{current_user.email}]: {exc}")
+    return {
+        "status": "dispatched",
+        "message": "Verification instructions have been sent if SMTP is configured on this server.",
+    }
+
+
+def _complete_email_verification(token: str, db: Session) -> dict:
+    try:
+        payload = jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.ALGORITHM])
+        if payload.get("type") != "email_verify":
+            raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail="Invalid verification token type.")
+        user_id = int(payload.get("sub"))
+        email = str(payload.get("email") or "").lower().strip()
+    except (InvalidTokenError, ValueError, TypeError) as exc:
+        raise HTTPException(status_code=status.HTTP_400_BAD_REQUEST, detail=f"Invalid or expired verification token: {exc}")
+
+    user = db.get(User, user_id)
+    if not user or user.email.lower().strip() != email:
+        raise HTTPException(status_code=status.HTTP_404_NOT_FOUND, detail="Account not found.")
+
+    prefs = user._parsed_preferences()
+    prefs["email_verified"] = True
+    user.preferences_json = json.dumps(prefs)
+    db.add(user)
+    db.commit()
+    return {"status": "verified", "email": user.email}
+
+
+@router.get("/verify-email", status_code=status.HTTP_200_OK)
+def verify_email_get(token: str, db: Session = Depends(get_db)):
+    return _complete_email_verification(token, db)
+
+
+@router.post("/verify-email", status_code=status.HTTP_200_OK)
+def verify_email_post(token: str, db: Session = Depends(get_db)):
+    return _complete_email_verification(token, db)
 
 
 @router.delete("/me", status_code=status.HTTP_200_OK, summary="Delete current user account")
